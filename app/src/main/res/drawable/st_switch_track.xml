@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 对齐 web .switch：46x26 圆角轨道，开 #216eee / 关 #e5e7eb（实心，不用半透明材质） -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_checked="true">
+        <shape android:shape="rectangle">
+            <solid android:color="#216EEE" />
+            <corners android:radius="13dp" />
+            <size android:width="46dp" android:height="26dp" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="#E5E7EB" />
+            <corners android:radius="13dp" />
+            <size android:width="46dp" android:height="26dp" />
+        </shape>
+    </item>
+</selector>

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 原生外壳配色：逐项对齐旧 web 版（web_st/index.html、settings.html 的样式表）
+         主色 #216EEE；字段标题 #1a1a1a；说明 #969799；分组头 #f6f8fc / #1f4e79；子分组 #1677ff -->
+    <color name="st_blue">#216EEE</color>
+    <color name="st_blue_dark">#1559CC</color>
+    <color name="st_page_bg">#F2F3F5</color>
+    <color name="st_card_bg">#FFFFFF</color>
+    <color name="st_text_primary">#1A1A1A</color>
+    <color name="st_text_secondary">#969799</color>
+    <color name="st_text_value">#646566</color>
+    <color name="st_divider">#F4F4F5</color>
+    <color name="st_border">#E5DBDB</color>
+    <color name="st_input_bg">#FFFFFF</color>
+    <color name="st_green">#18A058</color>
+    <color name="st_green_bg">#EAF7EE</color>
+    <color name="st_nav_normal">#9AA0A8</color>
+    <color name="st_nav_selected">#216EEE</color>
+    <color name="st_home_value">#4A7FD4</color>
+</resources>

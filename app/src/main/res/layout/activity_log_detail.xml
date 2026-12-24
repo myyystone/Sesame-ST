@@ -1,0 +1,222 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/st_page_bg"
+    android:orientation="vertical">
+
+    <include layout="@layout/base_title" />
+
+    <!-- 工具条：轮次/平铺、收拢/展开、清空 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/st_card_bg"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingLeft="10dp"
+        android:paddingRight="10dp">
+
+        <TextView
+            android:id="@+id/st_log_viewmode"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:paddingTop="9dp"
+            android:paddingBottom="9dp"
+            android:text="平铺"
+            android:textColor="@color/st_blue"
+            android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/st_log_collapse"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginLeft="16dp"
+            android:paddingTop="9dp"
+            android:paddingBottom="9dp"
+            android:text="展开"
+            android:textColor="@color/st_blue"
+            android:textSize="13sp" />
+
+        <View
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
+
+        <TextView
+            android:id="@+id/st_log_clear"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:paddingTop="9dp"
+            android:paddingBottom="9dp"
+            android:text="清空"
+            android:textColor="#C2410C"
+            android:textSize="13sp" />
+    </LinearLayout>
+
+    <!-- 搜索 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/st_card_bg"
+        android:gravity="center_vertical"
+        android:paddingLeft="10dp"
+        android:paddingRight="10dp"
+        android:paddingBottom="7dp">
+
+        <EditText
+            android:id="@+id/st_log_keyword"
+            android:layout_width="0dp"
+            android:layout_height="38dp"
+            android:layout_weight="1"
+            android:background="@drawable/st_bg_card"
+            android:hint="关键词（空格或*通配任意｜?匹配一个字符）"
+            android:paddingLeft="12dp"
+            android:paddingRight="12dp"
+            android:singleLine="true"
+            android:textColorHint="@color/st_text_secondary"
+            android:textSize="14sp" />
+
+        <TextView
+            android:id="@+id/st_log_clear_kw"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:paddingLeft="10dp"
+            android:text="✕"
+            android:textColor="@color/st_text_secondary"
+            android:textSize="17sp"
+            android:visibility="gone" />
+    </LinearLayout>
+
+    <!-- 平铺模式的匹配导航 -->
+    <LinearLayout
+        android:id="@+id/st_log_matchnav"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/st_card_bg"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingLeft="12dp"
+        android:paddingRight="10dp"
+        android:paddingBottom="6dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/st_log_matchinfo"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text=""
+            android:textColor="#394B66"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/st_log_prev"
+            android:layout_width="42dp"
+            android:layout_height="30dp"
+            android:background="@drawable/st_bg_pill"
+            android:gravity="center"
+            android:text="▲"
+            android:textColor="#2F5F9E"
+            android:textSize="14sp" />
+
+        <TextView
+            android:id="@+id/st_log_next"
+            android:layout_width="42dp"
+            android:layout_height="30dp"
+            android:layout_marginLeft="8dp"
+            android:background="@drawable/st_bg_pill"
+            android:gravity="center"
+            android:text="▼"
+            android:textColor="#2F5F9E"
+            android:textSize="14sp" />
+    </LinearLayout>
+
+    <!-- 仅加载最近 N MB -->
+    <TextView
+        android:id="@+id/st_log_more"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginLeft="10dp"
+        android:layout_marginTop="6dp"
+        android:layout_marginRight="10dp"
+        android:background="@drawable/st_bg_more"
+        android:gravity="center"
+        android:paddingTop="8dp"
+        android:paddingBottom="8dp"
+        android:text=""
+        android:textColor="#AD6800"
+        android:textSize="12.5sp"
+        android:visibility="gone" />
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <ScrollView
+            android:id="@+id/st_log_scroll"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@color/st_card_bg"
+            android:scrollbars="vertical">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingBottom="24dp">
+
+                <TextView
+                    android:id="@+id/st_log_content"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:padding="12dp"
+                    android:textColor="#4B4F56"
+                    android:textIsSelectable="true"
+                    android:textSize="12.5sp"
+                    android:visibility="gone" />
+
+                <LinearLayout
+                    android:id="@+id/st_log_rounds"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingLeft="10dp"
+                    android:paddingTop="8dp"
+                    android:paddingRight="10dp"
+                    android:visibility="gone" />
+
+                <LinearLayout
+                    android:id="@+id/st_log_results"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingLeft="10dp"
+                    android:paddingTop="8dp"
+                    android:paddingRight="10dp"
+                    android:visibility="gone" />
+            </LinearLayout>
+        </ScrollView>
+
+        <TextView
+            android:id="@+id/st_log_tobottom"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="right|bottom"
+            android:layout_marginRight="14dp"
+            android:layout_marginBottom="18dp"
+            android:background="@drawable/st_bg_fab"
+            android:paddingLeft="12dp"
+            android:paddingTop="8dp"
+            android:paddingRight="12dp"
+            android:paddingBottom="8dp"
+            android:text="↓ 回到底部"
+            android:textColor="#FFFFFF"
+            android:textSize="13sp"
+            android:visibility="gone" />
+    </FrameLayout>
+
+    <!-- 底部导航：日志详情也保留，避免进入后导航消失 -->
+    <include layout="@layout/st_view_nav" />
+</LinearLayout>

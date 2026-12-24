@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="app_name">芝麻粒-ST</string>
+ <string name="start_message" tools:ignore="MissingTranslation">
+"仅供学习研究，免费开源，禁止商用及闭源发布，请于24小时内卸载。QQ群：694474777\n\n2.0.4\n· 修复新安装/无配置时账号空白页、同步失败无法恢复、切号列表显示陈旧\n· 海洋：自动收取被点赞能量，新增“解救鱼”日志（写明从谁手上救的）\n· 庄园：做面包消耗饲料移到所有耗饲料任务之后\n· 日志：失败/错误统一输出到“异常日志”\n\n2.0.3\n· 新增：GitHub 新版检测、菜单“新版下载/最近更新”\n· 修复：做面包“饲料不足”、家庭请客“食谱未配置”的误提交（避免访问被拒绝）\n· 森林抽抽乐：最后一天即使没开自动兑奖，也会兜底抽奖\n\n2.0.2.2\n· 做面包可设最早制作时间，配合游戏改分顺序\n· 小鸡大厨精通逻辑调整\n· 修复好友统计被重置、2 万能量上限、饲料 0 克日志\n\n2.0.2.1\n· 做面包不再反复领饲料，减少“访问被拒绝”\n· 农场刮卡日志按提交次数合并，证书领取不合并\n\n2.0.2\n· 修复新版支付宝不能同步步数；增强小程序抓包；新增消耗饲料做面包\n· 修复捐蛋、列表分页、游戏小程序日志与黑名单\n· 受限检测：当天不再浇水收能量\n\n2.0.1\n· 更多游戏中心/包裹游历/青春特权任务；亲密家庭三次请客\n· 修复道具/能量雨/翻倍卡列表只取第一页；切号名单可勾选\n· 拼图验证增强；森林受限提示；切号时机调整\n\n2.0\n· 包名更换为 Dragon813，更新后需在 LSPosed 重新勾选，原配置仍有效\n· 去除 native 调用，不再依赖 .so，压缩安装包\n· 新增：解除登录账号数限制、自动切换登录账号\n· 新增：按规则自动使用翻倍卡；连续使用道具拆为独立开关\n· 新增：运行日志可选记录、日志详情页自动刷新\n\n1.9\n· 新增：部分游戏小程序任务（回归少部分开源实现）\n· 新增：庄园小鸡大厨（完成任务领食材、自动做美食，三种策略）\n· 新增：第三方及自身跳转类任务（可配置次数与黑名单）\n· 新增：海洋摸鱼点赞、配置列表图标显示\n\n1.8.10.1\n· 修复：配置列表只能增不能删\n· 完善：抓包功能（含小程序数据）\n\n1.8.10\n· 修复：各乐园开宝箱、森林阅读偶尔不执行\n· 新版动物伙伴：连续派遣、派遣最大收能量、满星切图与跨区域保护\n· 新增：完成庄园任务（按 aw1y2z 原理）\n· 调整：主界面显示，好友统计回归、更新入口移入菜单\n\n1.8.9.10\n· 新增：芝麻炼金、金豆夺宝\n· 好友统计下载头像到 avatar 目录\n· 新增：农场兑换金豆每日上限、肥料兑换限额\n· 修复：切号后配置串号、被重置的问题\n\n1.8.9.8\n· 修复：抓小程序包后部分用户闪退\n\n1.8.9.7\n· 新增：森林无纸阅读、农场游戏时长任务\n· 新增：农场自动收果树、自动种果树\n\n1.8.9.6\n· 提前试用：神奇物种刮卡\n· 修复：好友统计的日/周/月/总维度\n\n1.8.9.3\n· 新增：物种刮卡、帮好友抽卡并用最多卡交换\n· 新增：日志保留天数可配置\n· 主界面「好友统计」移入菜单，原位置改为信息日志\n\n1.8.9.2\n· 新增：新版保护地自动切最新地图、满星切图\n· 新增：组队浇水上限、PK 赛自动保护古树证书\n· 真爱合种：支持每日浇水数调整后重新计算\n\n1.8.9.1\n· 抓包新增游戏等小程序数据\n· 调整：庄园饲料/抽抽乐领取逻辑，减少异常请求\n· 新增：巡护地区域/地图/排名显示、自动领证书\n\n1.8.9\n· 新增：森林新版巡护地、农场金豆夺宝\n· 修复：爱心鸡结号捐蛋排位（养老保底、偷榜/霸榜）\n· 修复：青春特权三件套\n· 新增：农场寻宝抽抽乐签到/浏览任务、黑白名单\n· 新增：物种帮好友抽卡后交换、海洋摸鱼兑换证书\n· 调整：黑名单逻辑（推荐黑白名单）\n\n1.8.8.3\n· 修复：生活记录模板缺失等任务异常，减少异常请求\n· 新增：森林抽抽乐/肥料/运动健康任务的兜底完成\n\n1.8.8.2\n· 新增：完成森林任务的另一种方式（避免部分账号不返回任务列表）\n· 修复：物种任务，增加开关与黑名单\n\n1.8.8\n· 新增：森林任务玩游戏、森林乐园转圈类任务\n· 新增：森林寻宝、庄园装扮抽抽乐浏览类任务\n· 新增：每次运行首先浇水（避免 PK/1V1 扣能量）\n\n1.8.7.1\n· 新增：海洋摸鱼解救鱼、自动黑白名单\n· 调整：配置滚动备份逻辑\n· 修复：庄园不喂好友小鸡\n\n1.8.7\n· 新增：海洋去摸鱼（领取绿色能量）\n\n1.8.6.4\n· 新增：各乐园签到与开宝箱奖励、森林 7 日签到\n· 调整：庄园装扮碎片兑换顺序（先装扮后卡片）\n· 新增：捐蛋排位赛进度奖励显示\n· 新增：保护罩剩余少于阈值自动接续\n\n1.8.6.2\n· 新增：运动走全主题路线\n· 修复：庄园家庭道早安、浇水提醒、抽抽乐死循环\n· 修复：装扮抽抽乐/运动健康「访问被拒绝」\n· 补充：捐蛋保底至少 1 星\n\n1.8.6\n· 重构：捐蛋排位赛（养老保底/激进/霸榜/偷榜）\n· 调整：1V1 参赛与弃赛逻辑\n· 移除：物种历史卡兜底，改为活力值兑换抽卡\n\n1.8.5\n· 新增：捐蛋排位赛开关、偷榜、1V1 挑战赛\n· 修复：活力值兑换接口失效导致抽抽乐不执行\n· 优化：翻倍卡/保护罩连续使用规则\n· 新增：单个保护地与海滩下限\n\n1.8.4\n· 新增：缺水/漏水对比查询、实收金球刷应被浇水\n· 新增：配置被重置后自动恢复滚动备份\n\n1.8.3\n· 新增：主界面被浇水/浇水次数统计\n· 优化：改配置返回保存卡顿\n\n1.8.2\n· 新增：庄园抽抽乐碎片自动兑换、新村任务仅执行一次\n· 新增：配置备份最大保存数\n· 新增：自定义 RPC 调用（慎重）\n\n1.8.1\n· 新增：自动过简单滑块（需支付宝 10.6.58 及以下）\n· 修复：组队模式收能量\n· 新增：打地鼠兼容模式\n· 减少配置读写与日志、同步任务列表\n\n1.8\n· 新增：森林乐园、小鸡乐园、农场乐园玩游戏与开宝箱\n\n1.7.8\n· 新增：选择性收取单个能量球（阈值）\n· 新增：强制重复浇水一次\n\n1.7.7\n· 新增：庄园乐园集市兑换、同步步数不早于小时\n· 修复：游戏中心签到、捐步逻辑、复活能量下限\n\n1.7.6\n· 修复：收动物能量、捐步控制\n· 屏蔽：庄园装扮玩具总动员报错任务\n\n1.7.5\n· 新增：芝麻 800 任务\n· 修复：小鸡睡觉时做厨房、森林动物收能量\n\n1.7.4\n· 优化：10 类黑名单细节\n· 新增：手动收肥料开关、会员签到独立开关\n· 修复：物种历史图鉴道具、运动路线报错\n\n1.7.3\n· 优化：任务不执行时不拉取列表\n· 新增：偷取炸弹能量下限\n· 修复：榜单好友少于 3 个下标越界\n\n1.7.2\n· 新增：运动任务、会员任务黑白名单\n· 修复：黑名单任务不能领手动奖励、浇水跳过逻辑\n\n1.7.1\n· 重构：8 类任务黑白名单机制（动态拉黑）\n· 修复：庄园家庭美食请客\n\n1.6.84\n· 优化新 UI 布局；恢复家庭美食请客；修复芝麻粒任务\n\n1.6.83\n· 开启新 UI 配置界面（试用）\n\n1.6.82\n· 新增：组队浇水（自动切换模式）、复活能量下限\n\n1.6.80\n· 新增：家庭顶梁柱、加饭卡、更多农场任务\n· 新增：小鸡礼包领取、抽抽乐家庭任务\n· 打地鼠局数可配置\n\n1.6.79\n· 修复打地鼠；新增青春特权领道具（双击卡/保护罩/加速器）\n\n1.6.78\n· 修复打地鼠、庄园抽抽乐浏览任务、健康岛能量泵\n\n1.6.77\n· 新增：限时双击卡/保护罩/隐身卡连续使用与兑换\n\n1.6.76\n· 蹲点收取增加能量罩覆盖判断；施肥开关；健康岛领奖开关\n\n1.6.75\n· 修复 PK 榜单 displayName；森林寻宝助力分开配置\n\n1.6.74\n· 新增健康岛建造活动岛；修复海洋只清理前 20 好友等\n\n1.6.72\n· 修复庄园装扮抽抽乐；新增 PK 榜收取（测试）\n\n1.6.70\n· 提示中增加更新记录；修复海洋部分任务\n\n1.6.68\n· 粗暴实现庄园抽抽乐-疯狂动物城 2；屏蔽森林寻宝玩游戏任务\n\n1.6.67\n· 添加水印\n\n1.6.66 及以前\n· 运动任务、抢好友、农场部分功能、森林签到、健康岛、限时能量雨卡、森林寻宝抽抽乐、真爱合种、海洋保护海滩、PK 收取预埋\n\n项目地址：https://github.com/Dragon813/Sesame-GR　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　   "
+</string>
+
+    <string name="disable">Disable</string>
+    <string name="loading">Loading</string>
+    <string name="activated">Activated</string>
+
+    <string name="year">Year</string>
+    <string name="month">Month</string>
+    <string name="day">Day</string>
+    <string name="collected">Collected</string>
+    <string name="helped">Helped</string>
+    <string name="watered">Watered</string>
+    <string name="wateredcount">Wateredcount</string>
+    <string name="wateringcount">Wateringcount</string>
+
+    <string name="more">MORE</string>
+    <string name="hello_user">Hello User!</string>
+    <string name="forest_log">Forest log</string>
+    <string name="farm_log">Farm log</string>
+    <string name="other_log">Other log</string>
+    <string name="info_log">Info log</string>
+    <string name="runtime_log">Runtime log</string>
+    <string name="unactivated">UNACTIVATED</string>
+    <string name="tips">Tips</string>
+    <string name="btn_understood">I see</string>
+    <string name="hide_the_application_icon">Hide the application icon</string>
+    <string name="language_simplified_chinese">Always Chinese Language</string>
+    <string name="view_error_log_file">View error log file</string>
+    <string name="export_error_log_file">Export error log file</string>
+    <string name="export_runtime_log_file">Export all log file</string>
+    <string name="view_runtime_log_file">View runtime log file</string>
+    <string name="export_the_statistic_file">Export the statistic file</string>
+    <string name="import_the_statistic_file">Import the statistic file</string>
+    <string name="view_debug_file">View debug file</string>
+    <string name="view_record_file">View record file</string>
+    <string name="extensions">Extensions</string>
+    <string name="settings">Settings</string>
+</resources>

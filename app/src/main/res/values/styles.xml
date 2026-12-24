@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <style name="AppTheme" parent="@style/Theme.AppCompat.Light">
+        <!--Appbar背景色-->
+        <item name="colorPrimary">@color/colorPrimary</item>
+        <!--ToolBar上的Title颜色-->
+        <item name="titleTextColor">@color/textColorPrimary</item>
+        <item name="subtitleTextColor">#333333</item>
+        <item name="android:navigationBarColor">@color/colorPrimary</item>
+        <item name="android:statusBarColor">@color/colorPrimary</item>
+        <item name="windowNoTitle">true</item>
+    </style>
+
+    <style name="MenuTheme">
+        <item name="android:textColorSecondary">@color/textColorPrimary</item>
+    </style>
+
+    <!-- 原生外壳：分组小标题 -->
+    <style name="StSectionTitle">
+        <item name="android:textSize">15sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textColor">@color/st_text_primary</item>
+        <item name="android:paddingLeft">6dp</item>
+        <item name="android:paddingTop">18dp</item>
+        <item name="android:paddingBottom">4dp</item>
+    </style>
+
+    <!-- 原生外壳：列表行标题 -->
+    <style name="StRowTitle">
+        <item name="android:textSize">14sp</item>
+        <item name="android:textColor">@color/st_text_primary</item>
+    </style>
+
+    <!-- 原生外壳：列表行右侧值 -->
+    <style name="StRowValue">
+        <item name="android:textSize">13sp</item>
+        <item name="android:textColor">@color/st_blue</item>
+    </style>
+
+    <!-- 原生外壳：底部导航文字 -->
+    <style name="StNavText">
+        <item name="android:textSize">10sp</item>
+        <item name="android:layout_marginTop">2dp</item>
+        <item name="android:textColor">@color/st_nav_normal</item>
+    </style>
+</resources>

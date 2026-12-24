@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/st_page_bg"
+    android:orientation="vertical">
+
+    <include layout="@layout/base_title" />
+
+    <!-- 搜索：仅在模型列表这一层显示 -->
+    <LinearLayout
+        android:id="@+id/st_cfg_searchbar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/st_card_bg"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingLeft="10dp"
+        android:paddingTop="6dp"
+        android:paddingRight="10dp"
+        android:paddingBottom="6dp">
+
+        <EditText
+            android:id="@+id/st_cfg_search"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:background="@drawable/st_bg_search"
+            android:hint="搜索配置项（如：能量雨、浇水、保护罩）"
+            android:imeOptions="actionSearch"
+            android:paddingLeft="12dp"
+            android:paddingTop="6dp"
+            android:paddingRight="12dp"
+            android:paddingBottom="6dp"
+            android:singleLine="true"
+            android:textColor="@color/st_text_primary"
+            android:textColorHint="#B8BEC9"
+            android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/st_cfg_search_clear"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:paddingLeft="10dp"
+            android:paddingTop="6dp"
+            android:paddingRight="4dp"
+            android:paddingBottom="6dp"
+            android:text="✕"
+            android:textColor="#C8C9CC"
+            android:textSize="15sp"
+            android:visibility="gone" />
+    </LinearLayout>
+
+    <!-- 主内容层 + 子页覆盖层：子页（选择项/选人/文本/账号顺序）覆盖在上方，
+         返回时只撤掉覆盖层，主详情页视图和滚动位置保持不动 -->
+    <FrameLayout
+        android:id="@+id/st_cfg_content_host"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <ScrollView
+            android:id="@+id/st_cfg_scroll"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:fillViewport="true"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/st_cfg_content"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingLeft="12dp"
+                android:paddingTop="12dp"
+                android:paddingRight="12dp"
+                android:paddingBottom="24dp" />
+        </ScrollView>
+
+        <ScrollView
+            android:id="@+id/st_cfg_overlay_scroll"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@color/st_page_bg"
+            android:fillViewport="true"
+            android:scrollbars="none"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:id="@+id/st_cfg_overlay_content"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingLeft="12dp"
+                android:paddingTop="12dp"
+                android:paddingRight="12dp"
+                android:paddingBottom="24dp" />
+        </ScrollView>
+    </FrameLayout>
+
+    <!-- 底部导航常驻（原生化时二级页丢失，20261214 补回） -->
+    <include layout="@layout/st_view_nav" />
+
+</LinearLayout>

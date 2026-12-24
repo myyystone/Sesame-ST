@@ -1,0 +1,279 @@
+apply plugin: 'com.android.application'
+
+// 本机存在 app/sesame-release.jks 时自动用它签名；仓库不收录该文件，没有则跳过签名
+def releaseKeystore = rootProject.file("app/sesame-release.jks")
+
+android {
+    def version = project.getProperties().get("version")
+    def grrVersionCode = (project.findProperty("grrVersionCode") ?: "20666").toInteger()
+    def grrVersionName = project.findProperty("grrVersionName") ?: "2.0.2"
+    if (version == null || "unspecified".equalsIgnoreCase(version)) {
+        def buildTime = new Date().format("MMddHHmm", TimeZone.getTimeZone("Asia/Shanghai"))
+        //version = "Dragon-${buildTime}"
+        version = "${buildTime}"
+        //version = "Dragon"
+    }
+    def gitCommitHash = "unknown"
+    def gitBranchName = "unknown"
+    def gitCommitCount = 1
+    try {
+        gitCommitHash = 'git rev-parse --short HEAD'.execute().text.trim()
+        gitBranchName = 'git rev-parse --abbrev-ref HEAD'.execute().text.trim()
+        gitCommitCount = "git rev-list --count HEAD".execute().text.trim().toInteger()
+    } catch (Exception ignored) { }
+    def buildTime = new Date().format("yyyy-MM-dd HH:mm:ss", TimeZone.getTimeZone("Asia/Shanghai"))
+
+    compileSdk 34
+    namespace 'io.github.stone.sesame'
+    defaultConfig {
+        applicationId "io.github.stone.sesame"
+        minSdk 21
+        //noinspection ExpiredTargetSdkVersion
+        targetSdk 34
+        versionCode grrVersionCode
+        versionName grrVersionName
+
+        buildConfigField "String", "GIT_COMMIT_HASH", "\"${gitCommitHash}\""
+        buildConfigField "String", "GIT_BRANCH_NAME", "\"${gitBranchName}\""
+        buildConfigField "String", "BUILD_TIME", "\"${buildTime}\""
+
+        // 界面只使用简繁中文和英文，裁掉依赖库携带的其余语言资源
+        resourceConfigurations += ["zh-rCN", "zh-rTW", "zh-rHK", "en"]
+    }
+    packaging {
+        resources {
+            excludes += [
+                    "META-INF/LICENSE",
+                    "META-INF/LICENSE.txt",
+                    "META-INF/LICENSE.md",
+                    "META-INF/NOTICE",
+                    "META-INF/NOTICE.txt",
+                    "META-INF/NOTICE.md",
+                    "META-INF/FastDoubleParser-LICENSE",
+                    "META-INF/FastDoubleParser-NOTICE",
+                    "META-INF/thirdparty-LICENSE"
+            ]
+        }
+    }
+    buildFeatures {
+        buildConfig = true // 显式启用 BuildConfig
+    }
+    ext {
+        applicationName = "Sesame"
+        applicationType = "Normal"
+    }
+    flavorDimensions.add("default")
+    productFlavors {
+        normal {
+            dimension "default"
+            ext.applicationType = "Normal"
+                // 配置目录名（/sdcard/Android/media/宿主包名/ 下的子目录）
+            buildConfigField "String", "CONFIG_DIR_NAME", '"Sesame-ST"'
+            // 非空表示首次启动时从该目录全量复制配置（测试包用）
+            buildConfigField "String", "CONFIG_SEED_FROM", '""'
+        }
+        compatible {
+            dimension "default"
+            ext.applicationType = "Compatible"
+            buildConfigField "String", "CONFIG_DIR_NAME", '"Sesame-ST"'
+            buildConfigField "String", "CONFIG_SEED_FROM", '""'
+        }
+        // 独立测试包：包名加 .test，配置目录独立，调试验证用
+        // 配置目录独立为 Sesame-STT，首次启动从 Sesame-ST 全量复制
+        beta {
+            dimension "default"
+            ext.applicationType = "Beta"
+            applicationIdSuffix ".test"
+            buildConfigField "String", "CONFIG_DIR_NAME", '"Sesame-STT"'
+            buildConfigField "String", "CONFIG_SEED_FROM", '"Sesame-ST"'
+        }
+    }
+    signingConfigs {
+        if (releaseKeystore.exists()) {
+            create("release") {
+                storeFile releaseKeystore
+                storePassword "sesame2026"
+                keyAlias "sesame"
+                keyPassword "sesame2026"
+            }
+        }
+    }
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
+    }
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            if (releaseKeystore.exists()) {
+                signingConfig signingConfigs.release
+            }
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+    applicationVariants.configureEach { variant ->
+        variant.outputs.configureEach { output ->
+            if (variant.buildType.name == 'release') {
+                output.outputFileName = "${applicationName}-${variant.productFlavors[0].ext.applicationType}-${defaultConfig.versionName}.apk"
+            }
+        }
+    }
+    sourceSets {
+        main {
+            jniLibs.srcDirs = ['src/main/jniLibs']
+        }
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    // 关闭 javac lint 提示（Java 8 源/目标弃用、unchecked、deprecation 注记），保持构建输出干净
+    options.compilerArgs += ['-Xlint:none']
+}
+
+dependencies {
+    //noinspection GradleCompatible
+    implementation 'com.android.support:appcompat-v7:28.0.0'
+    compileOnly 'de.robv.android.xposed:api:82'
+    compileOnly group: 'org.projectlombok', name: 'lombok', version: '1.18.32'
+    annotationProcessor group: 'org.projectlombok', name: 'lombok', version: '1.18.32'
+    implementation 'com.elvishew:xlog:1.11.0'
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+
+    normalImplementation group: 'com.fasterxml.jackson.core', name: 'jackson-core', version: '2.18.2'
+    normalImplementation group: 'com.fasterxml.jackson.core', name: 'jackson-databind', version: '2.18.2'
+    normalImplementation group: 'com.fasterxml.jackson.core', name: 'jackson-annotations', version: '2.18.2'
+
+    compatibleImplementation group: 'com.fasterxml.jackson.core', name: 'jackson-core', version: '2.13.5'
+    compatibleImplementation group: 'com.fasterxml.jackson.core', name: 'jackson-databind', version: '2.13.5'
+    compatibleImplementation group: 'com.fasterxml.jackson.core', name: 'jackson-annotations', version: '2.13.5'
+
+    betaImplementation group: 'com.fasterxml.jackson.core', name: 'jackson-core', version: '2.18.2'
+    betaImplementation group: 'com.fasterxml.jackson.core', name: 'jackson-databind', version: '2.18.2'
+    betaImplementation group: 'com.fasterxml.jackson.core', name: 'jackson-annotations', version: '2.18.2'
+
+    // NanoHTTPD 核心依赖（最新稳定版）
+    implementation 'org.nanohttpd:nanohttpd:2.3.1'
+}
+
+// 测试包（STT）只进「02_调试过程」，不再清空/覆盖 01_当前版本 的正式 ST 包
+tasks.register("exportBetaApk") {
+    dependsOn "assembleBetaDebug"
+    doLast {
+        def apk = file("build/outputs/apk/beta/debug/app-beta-debug.apk")
+        if (!apk.exists()) {
+            println "未找到 APK，跳过复制"
+            return
+        }
+        def vName = project.findProperty("grrVersionName") ?: "1.0.4"
+        def vCode = project.findProperty("grrVersionCode") ?: "0"
+        def note = project.findProperty("grrVersionNote") ?: "Beta调试"
+        def procDir = file("${rootDir}/../02_发布与归档/02_调试过程")
+        procDir.mkdirs()
+        def name = "芝麻粒-STT-v${vName}(v${vCode}_${note}_Debug).apk"
+        new File(procDir, name).bytes = apk.bytes
+        println "已保存测试包: ${new File(procDir, name)}"
+    }
+}
+// 日常/归档默认出包：只出 Normal（正常版）Release；Compatible（兼容版）按需另跑 exportCompatibleApk。
+// 两者同一 applicationId，按设备环境二选一安装；需要 Debug 排查时用 exportNormalDebug。
+tasks.register("exportNormalApk") {
+    dependsOn "assembleNormalRelease"
+    doLast {
+        def vName = project.findProperty("grrVersionName") ?: "1.0.4"
+        def vCode = project.findProperty("grrVersionCode") ?: "0"
+        def note = project.findProperty("grrVersionNote") ?: "Normal"
+        def normal = file("build/outputs/apk/normal/release/Sesame-Normal-${vName}.apk")
+        if (!normal.exists()) {
+            normal = file("build/outputs/apk/normal/release/app-normal-release.apk")
+        }
+        if (!normal.exists()) {
+            println "未找到 Normal Release APK，跳过复制"
+            return
+        }
+        def outDir = file("${rootDir}/../02_发布与归档/01_当前版本")
+        outDir.mkdirs()
+        try {
+            outDir.listFiles()?.each { f ->
+                if (f.isFile() && f.name.toLowerCase().endsWith(".apk")) { f.delete() }
+            }
+        } catch (Throwable ignored) {
+        }
+        def procDir = file("${rootDir}/../02_发布与归档/02_调试过程")
+        procDir.mkdirs()
+        if (normal.exists()) {
+            def name = "芝麻粒-ST-v${vName}(v${vCode}_${note}).apk"
+            new File(outDir, name).bytes = normal.bytes
+            new File(procDir, name).bytes = normal.bytes
+            println "已生成当前版(正常): ${new File(outDir, name)}"
+        }
+    }
+}
+// 兼容版按需出包：仅发布/需要老环境兼容时运行；日常不用出。
+tasks.register("exportCompatibleApk") {
+    dependsOn "assembleCompatibleRelease"
+    doLast {
+        def vName = project.findProperty("grrVersionName") ?: "1.0.4"
+        def vCode = project.findProperty("grrVersionCode") ?: "0"
+        def note = project.findProperty("grrVersionNote") ?: "Normal"
+        def compat = file("build/outputs/apk/compatible/release/Sesame-Compatible-${vName}.apk")
+        if (!compat.exists()) {
+            compat = file("build/outputs/apk/compatible/release/app-compatible-release.apk")
+        }
+        if (!compat.exists()) {
+            println "未找到 Compatible Release APK，跳过复制"
+            return
+        }
+        def outDir = file("${rootDir}/../02_发布与归档/01_当前版本")
+        outDir.mkdirs()
+        def name = "芝麻粒-ST-v${vName}(v${vCode}_${note}_兼容版).apk"
+        new File(outDir, name).bytes = compat.bytes
+        println "已生成当前版(兼容): ${new File(outDir, name)}"
+    }
+}
+tasks.register("exportNormalRelease") {
+  dependsOn "assembleNormalRelease"
+  doLast {
+    def vName = project.findProperty("grrVersionName") ?: "1.0.4"
+    def vCode = project.findProperty("grrVersionCode") ?: "0"
+    def note = project.findProperty("grrVersionNote") ?: "Release"
+    def apk = file("build/outputs/apk/normal/release/Sesame-Normal-${vName}.apk")
+    if (!apk.exists()) {
+      apk = file("build/outputs/apk/normal/release/app-normal-release.apk")
+    }
+    if (!apk.exists()) {
+      println "未找到 Release APK，跳过"
+      return
+    }
+    def outDir = file("${rootDir}/../02_发布与归档/01_当前版本")
+    outDir.mkdirs()
+    def dest = new File(outDir, "芝麻粒-ST-v${vName}(v${vCode}_${note}).apk")
+    dest.bytes = apk.bytes
+    def mb = String.format("%.2f", apk.length() / 1024.0 / 1024.0)
+    println "已生成 Release 版: ${dest}"
+    println "Release APK 大小: ${mb} MB"
+  }
+}
+// 调试排查用：出 Debug 包（不裁剪、带调试信息，体积大但崩溃堆栈完整）。
+tasks.register("exportNormalDebug") {
+    dependsOn "assembleNormalDebug"
+    doLast {
+        def apk = file("build/outputs/apk/normal/debug/app-normal-debug.apk")
+        if (!apk.exists()) {
+            println "未找到 Normal Debug APK，跳过复制"
+            return
+        }
+        def note = project.findProperty("grrVersionNote") ?: "Normal"
+        def outDir = file("${rootDir}/../02_发布与归档/01_当前版本")
+        outDir.mkdirs()
+        try {
+            outDir.listFiles()?.each { f ->
+                if (f.isFile() && f.name.toLowerCase().endsWith(".apk")) { f.delete() }
+            }
+        } catch (Throwable ignored) {
+        }
+        def dest = new File(outDir, "芝麻粒-ST-v${grrVersionName}(v${grrVersionCode}_${note}_Debug).apk")
+        dest.bytes = apk.bytes
+        println "已生成 Debug 版: ${dest}"
+    }
+}
