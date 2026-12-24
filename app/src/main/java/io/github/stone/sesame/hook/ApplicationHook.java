@@ -523,7 +523,7 @@ public class ApplicationHook implements IXposedHookLoadPackage, IXposedHookZygot
                                     return;
                                 }
                                 Log.i("应用版本：" + alipayVersion.getVersionString());
-                                Log.i("模块版本：" + modelVersion + "（交流更新QQ群：694474777）");
+                                Log.i("模块版本：" + modelVersion + "（芝麻粒-ST：https://github.com/myyystone/Sesame-ST）");
                                 Log.i("开始执行");
                                 // 每轮信息日志空行分隔(扩展功能按钮的森林日志输出保持不变)
                                 Log.infoNewLine();

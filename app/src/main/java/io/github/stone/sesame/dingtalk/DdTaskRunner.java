@@ -291,7 +291,7 @@ public class DdTaskRunner {
         }
         // 与支付宝侧一致的启动信息, 随后输出钉钉账号与支付宝账号的绑定关系
         DdRecord.record("", "应用版本：" + version);
-        DdRecord.record("", "模块版本：" + BuildConfig.VERSION_NAME + "（交流更新QQ群：694474777）");
+        DdRecord.record("", "模块版本：" + BuildConfig.VERSION_NAME + "（芝麻粒-ST：https://github.com/myyystone/Sesame-ST）");
         DdRecord.record("", "开始执行");
         String bindingText = DdEnergySummary.bindingText(selfUidText);
         if (!bindingText.isEmpty()) {

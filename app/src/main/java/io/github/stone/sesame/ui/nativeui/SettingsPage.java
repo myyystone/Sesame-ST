@@ -867,7 +867,7 @@ public class SettingsPage extends LinearLayout {
         linkBlock.addView(chipRow(
                 new String[]{"芝麻粒-ST", "芝麻粒-GR", "LoveKey"},
                 new Runnable[]{
-                        () -> openUrl("https://github.com/"),
+                        () -> openUrl("https://github.com/myyystone/Sesame-ST"),
                         () -> openUrl("https://github.com/Dragon813/Sesame-GR"),
                         () -> openUrl("https://github.com/Loveskyfullmoon/Sesame-Lovesky")
                 }));

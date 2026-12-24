@@ -6,7 +6,7 @@ package io.github.stone.sesame.util;
  */
 public class WatermarkUtil {
 
-    private static final String WATERMARK_TEXT = "免费模块 交流QQ群:694474777";
+    private static final String WATERMARK_TEXT = "免费模块 芝麻粒-ST";
     private static final int WATERMARK_ALPHA = 30;
     private static final int WATERMARK_TEXT_SIZE = 16;
     private static final float WATERMARK_ROTATION = -30.0f;

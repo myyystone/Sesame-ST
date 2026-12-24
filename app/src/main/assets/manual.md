@@ -941,12 +941,13 @@
 ​项目地址：https://github.com/Dragon813/Sesame-GR
 八、项目参与
 （一）项目地址
-1. 开源仓库：https://github.com/Dragon813/Sesame-GR
-2. 版本发布与安装包下载：https://github.com/Dragon813/Sesame-GR/releases
+1. 开源仓库：https://github.com/myyystone/Sesame-ST
+2. 版本发布与安装包下载：https://github.com/myyystone/Sesame-ST/releases
 （二）问题反馈
 1. 优先在 GitHub Issues 中反馈，说明模块版本、宿主版本、设备系统与复现步骤。
 2. 附带相关记录日志与异常日志，涉及账号信息的内容请先自行脱敏。
 3. 仅描述「不能用」而没有日志的反馈往往难以定位，请尽量提供完整信息。
+4. 也可以发邮件至：mystonest@126.com
 （三）代码贡献
 1. 欢迎 Fork 仓库后提交 Pull Request，说明改动目的与影响范围。
 2. 新增功能请保持配置开关可关闭，日志风格与现有实现一致。
