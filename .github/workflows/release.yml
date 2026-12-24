@@ -1,0 +1,94 @@
+name: Android CI
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+          cache: gradle
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Build with Gradle
+        run: ./gradlew assembleNormalRelease assembleCompatibleRelease -P "version=${{ github.ref_name }}"
+
+      # 步骤1：定位未签名APK并解析所在目录
+      - name: Locate unsigned APKs and directories
+        id: locate_unsigned_apks
+        run: |
+          normal_unsigned=$(find app/build/outputs/apk/normal/release -name "*.apk" | head -n 1)
+          normal_dir=$(dirname "$normal_unsigned")
+          compatible_unsigned=$(find app/build/outputs/apk/compatible/release -name "*.apk" | head -n 1)
+          compatible_dir=$(dirname "$compatible_unsigned")
+          echo "normal_unsigned=$normal_unsigned" >> "$GITHUB_OUTPUT"
+          echo "normal_dir=$normal_dir" >> "$GITHUB_OUTPUT"
+          echo "compatible_unsigned=$compatible_unsigned" >> "$GITHUB_OUTPUT"
+          echo "compatible_dir=$compatible_dir" >> "$GITHUB_OUTPUT"
+
+      # 步骤2：签名 Normal（正常版）APK
+      - name: Sign Normal APK
+        id: sign_normal
+        uses: ilharp/sign-android-release@v2
+        with:
+          releaseDir: ${{ steps.locate_unsigned_apks.outputs.normal_dir }}
+          signingKey: ${{ secrets.ANDROID_SIGNING_KEY }}
+          keyAlias: ${{ secrets.ANDROID_KEY_ALIAS }}
+          keyStorePassword: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          keyPassword: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          buildToolsVersion: 34.0.0
+
+      # 步骤3：签名 Compatible（兼容版）APK
+      - name: Sign Compatible APK
+        id: sign_compatible
+        uses: ilharp/sign-android-release@v2
+        with:
+          releaseDir: ${{ steps.locate_unsigned_apks.outputs.compatible_dir }}
+          signingKey: ${{ secrets.ANDROID_SIGNING_KEY }}
+          keyAlias: ${{ secrets.ANDROID_KEY_ALIAS }}
+          keyStorePassword: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          keyPassword: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          buildToolsVersion: 34.0.0
+
+      # 步骤4：生成签名后 APK 的 SHA256 校验文件
+      - name: Generate signed APK checksums
+        run: |
+          SHORT_SHA=$(git rev-parse --short HEAD)
+          echo "SHORT_SHA=$SHORT_SHA" >> "$GITHUB_ENV"
+          sha256sum "${{ steps.sign_normal.outputs.signedFile }}" > "CHECKSUMS-Sesame-Normal-${{ github.ref_name }}.${SHORT_SHA}-signed.sha256"
+          sha256sum "${{ steps.sign_compatible.outputs.signedFile }}" > "CHECKSUMS-Sesame-Compatible-${{ github.ref_name }}.${SHORT_SHA}-signed.sha256"
+
+      # 步骤5：上传签名后的 APK 及校验文件到 Release
+      - name: Upload signed assets to Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            ${{ steps.sign_normal.outputs.signedFile }}
+            ${{ steps.sign_compatible.outputs.signedFile }}
+            CHECKSUMS-Sesame-Normal-${{ github.ref_name }}.${{ env.SHORT_SHA }}-signed.sha256
+            CHECKSUMS-Sesame-Compatible-${{ github.ref_name }}.${{ env.SHORT_SHA }}-signed.sha256
+          tag_name: ${{ github.ref_name }}
+          draft: false
+          append_body: true
+          body: |
+            ## 下载说明
+
+            - `Sesame-Normal-…-signed.apk`：正常版（推荐），使用 Jackson 2.18.2
+            - `Sesame-Compatible-…-signed.apk`：兼容版，使用 Jackson 2.13.5；正常版无法运行时再试
+            - 两包功能、包名、版本号相同，二选一安装
+            - 环境要求：Android 5.0 及以上，已 Root 并安装 LSPosed；使用前请阅读 App 内「关于软件 → 免责声明」
