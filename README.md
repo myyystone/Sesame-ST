@@ -51,14 +51,14 @@
 
 ## 上游与参考项目
 
-- **上游**：[芝麻粒-GR](https://github.com/Dragon813/Sesame-GR)（GR 2.0.4，本项目在其基础上移植重建，沿用 GPL-3.0 许可，保留原项目及作者的版权声明）
-- **主要借鉴**：[LoveKey / Sesame-Lovesky](https://github.com/Loveskyfullmoon/Sesame-Lovesky)（部分玩法、界面与实现思路参考自该项目）
-- **其他参考**：
-  - TK：[LazyImmortal/Sesame](https://github.com/LazyImmortal/Sesame)
-  - M：[aw1y2z/Sesame-M](https://github.com/aw1y2z/Sesame-M)
-  - Xu：[yu1989324402/Xu](https://github.com/yu1989324402/Xu)
-  - F：[Daqinshihuang/Sesame-F](https://github.com/Daqinshihuang/Sesame-F)
-  - Y：[byff/Sesame-Y](https://github.com/byff/Sesame-Y)
+本项目在[芝麻粒-GR](https://github.com/Dragon813/Sesame-GR)（GR 2.0.4）基础上移植重建，沿用 GPL-3.0 许可，保留原项目及作者的版权声明。开发过程中参考了以下项目（不分先后）：
+
+- [LoveKey / 芝麻粒-Lovesky](https://github.com/Loveskyfullmoon/Sesame-Lovesky)：部分玩法、界面与实现思路参考
+- [芝麻粒-TK（LazyImmortal/Sesame）](https://github.com/LazyImmortal/Sesame)
+- [芝麻粒-M（aw1y2z/Sesame-M）](https://github.com/aw1y2z/Sesame-M)
+- [Xu（yu1989324402/Xu）](https://github.com/yu1989324402/Xu)
+- [芝麻粒-F（Daqinshihuang/Sesame-F）](https://github.com/Daqinshihuang/Sesame-F)
+- [芝麻粒-Y（byff/Sesame-Y）](https://github.com/byff/Sesame-Y)
 
 使用的开源组件：Jackson（JSON）、XLog（日志）、NanoHTTPD（本机 HTTP 服务）、Android WebView（长文本展示）、Xposed / LSPosed（模块框架）；版权与许可归各自作者所有。
 
