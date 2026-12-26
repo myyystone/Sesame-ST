@@ -219,6 +219,9 @@ public class AntOrchard extends ModelTask {
         modelFields.addField(AutoAntOrchardTaskList = new BooleanModelField("AutoAntOrchardTaskList", "农场任务 | 推荐黑白名单", true));
         modelFields.addField(AntOrchardTaskList = new SelectModelField("AntOrchardTaskList", "农场任务 | 黑名单列表", new LinkedHashSet<>(), AlipayAntOrchardTaskList::getList));
         modelFields.addField(orchardExtraTask = new BooleanModelField("orchardExtraTask", "农场任务 | 额外任务", false));
+        // 农场任务组：父开关关闭时隐藏其子项（v21175 对齐 GR）
+        AutoAntOrchardTaskList.setParentCode("orchardListTask");
+        AntOrchardTaskList.setParentCode("orchardListTask");
         orchardExtraTask.setParentCode("orchardListTask");
         modelFields.addField(orchardExtraAd = new BooleanModelField("orchardExtraAd", "农场广告权益 | 扩展广告", false));
         modelFields.addField(orchardFertilizerPackAd = new BooleanModelField("orchardFertilizerPackAd", "农场广告权益 | 施肥礼包广告", false));
@@ -238,18 +241,22 @@ public class AntOrchard extends ModelTask {
         modelFields.addField(orchardLinkCuisine = new BooleanModelField("orchardLinkCuisine", "庄园互通美食 | 开启", false));
         modelFields.addField(orchardLimitedTimeChallenge = new BooleanModelField("orchardLimitedTimeChallenge", "限时挑战 | 开启", false));
         modelFields.addField(orchardSubplotsTask = new BooleanModelField("orchardSubplotsTask", "许愿/营地支线 | 开启", false));
-        // 总闸「农场施肥」关时界面隐藏这三个从属项，显示时沿用现成 parentCode 缩进
+        // 农场施肥组：总闸关闭时隐藏其从属项（v21175 对齐 GR：限时挑战为独立开关，不再挂到施肥下）
         orchardBreakthrough219.setParentCode("orchardSpreadManure");
         orchardLinkCuisine.setParentCode("orchardSpreadManure");
-        orchardLimitedTimeChallenge.setParentCode("orchardSpreadManure");
         manureStopThreshold.setParentCode("orchardSpreadManure");
+        useBatchSpread.setParentCode("orchardSpreadManure");
+        orchardSpreadManureSceneList.setParentCode("orchardSpreadManure");
         modelFields.addField(drawGameCenterAward = new BooleanModelField("drawGameCenterAward", "农场乐园 | 游戏宝箱", true));
         modelFields.addField(receiveOrchardGameStay = new BooleanModelField("receiveOrchardGameStay", "游戏时长任务 | 开启", false));
         modelFields.addField(orchardDrawListTask = new BooleanModelField("orchardDrawListTask", "农场抽抽乐任务", false));
         modelFields.addField(AutoAntOrchardDrawTaskList = new BooleanModelField("AutoAntOrchardDrawTaskList", "农场抽抽乐任务 | 推荐黑白名单", true));
         modelFields.addField(AntOrchardDrawTaskList = new SelectModelField("AntOrchardDrawTaskList", "农场抽抽乐任务 | 黑名单列表", new LinkedHashSet<>(), AlipayAntOrchardDrawTaskList::getList));
+        AutoAntOrchardDrawTaskList.setParentCode("orchardDrawListTask");
+        AntOrchardDrawTaskList.setParentCode("orchardDrawListTask");
         modelFields.addField(assistFriend = new BooleanModelField("assistFriend", "分享助力 | 开启", false));
         modelFields.addField(assistFriendList = new SelectModelField("assistFriendList", "分享助力 | 好友列表", new LinkedHashSet<>(), AlipayUser::getList));
+        assistFriendList.setParentCode("assistFriend");
         modelFields.addField(goldenBeans = new BooleanModelField("goldenBeans", "金豆夺宝 | 开启", false));
         modelFields.addField(goldenBeansTask = new BooleanModelField("goldenBeansTask", "金豆完成任务领奖 | 开启", false));
         modelFields.addField(AutoGoldenBeansTaskList = new BooleanModelField("AutoGoldenBeansTaskList", "金豆任务 | 推荐黑白名单", true));
@@ -260,6 +267,16 @@ public class AntOrchard extends ModelTask {
         modelFields.addField(goldenBeanExchangeManure = new BooleanModelField("goldenBeanExchangeManure", "金豆夺宝 | 肥料换金豆", false));
         modelFields.addField(goldenBeanDailyManureLimit = new IntegerModelField("goldenBeanDailyManureLimit", "金豆夺宝 | 当日兑换肥料上限(0不限制)", 0, 0, null));
         modelFields.addField(goldenBeanReserveManure = new IntegerModelField("goldenBeanReserveManure", "金豆夺宝 | 剩余肥料下限(0不限制)", 0, 0, null));
+        // 金豆夺宝组：父开关关闭时隐藏其子项（v21175 对齐 GR，商城两项为 ST 独有）
+        goldenBeansTask.setParentCode("goldenBeans");
+        AutoGoldenBeansTaskList.setParentCode("goldenBeans");
+        GoldenBeansTaskList.setParentCode("goldenBeans");
+        GoldenBeansGameCenter.setParentCode("goldenBeans");
+        goldenBeansMallExchange.setParentCode("goldenBeans");
+        GoldenBeansMallItemList.setParentCode("goldenBeans");
+        goldenBeanExchangeManure.setParentCode("goldenBeans");
+        goldenBeanDailyManureLimit.setParentCode("goldenBeans");
+        goldenBeanReserveManure.setParentCode("goldenBeans");
          return modelFields;
     }
 

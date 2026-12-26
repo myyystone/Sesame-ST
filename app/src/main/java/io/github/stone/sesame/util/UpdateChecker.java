@@ -26,8 +26,8 @@ import io.github.stone.sesame.data.SettingsStore;
  * <p>数据源与 GR 官方源码一致：releases 列表 API 取最高版本（含预发布，跳过草稿）；
  * API 不可达/限流时走 releases/latest 网页重定向抠 tag 兜底。UA 必须显式设置（GitHub 对缺失 UA 直接 403）。</p>
  *
- * <p>「有新版」口径：ST 比较 tag 尾部水位号（v1.0.4-21164 → 21164 > 当前 versionCode）；
- * GR / Love 与硬编码基线（随移植批次更新）做点分版本比较，提醒有新版可移植。</p>
+ * <p>「有新版」口径：仅 ST 比较 tag 尾部水位号（v1.0.4-21164 → 21164 > 当前 versionCode）；
+ * v21175 起 GR / Love 不再判断「有新版」，只展示 GitHub 最新版号，基线仅作展示用。</p>
  *
  * <p>结果缓存 config/update_check.json（内存 + 磁盘），自动检查每天一次（autoDate）。
  * 仅在 ST 应用进程使用；检测全程后台线程，失败只标记 error，不抛异常、不崩溃。</p>
@@ -90,20 +90,14 @@ public final class UpdateChecker {
         return cache[p];
     }
 
-    /** 设置首页关于入口摘要：任一项目有新版时返回如「ST 有新版 · GR 有新版」，否则空串 */
+    /** 设置首页关于入口摘要：仅 ST 有新版时返回「ST 有新版」，否则空串（v21175：GR/Love 不再提示有新版） */
     public static String updatesSummary() {
         ensureLoaded();
-        StringBuilder sb = new StringBuilder();
-        for (int p = 0; p < COUNT; p++) {
-            Result r = cache[p];
-            if (r.hasUpdate && !r.error) {
-                if (sb.length() > 0) {
-                    sb.append(" · ");
-                }
-                sb.append(SHORT_NAMES[p]).append(" 有新版");
-            }
+        Result r = cache[ST];
+        if (r.hasUpdate && !r.error) {
+            return SHORT_NAMES[ST] + " 有新版";
         }
-        return sb.toString();
+        return "";
     }
 
     /** 后台检测三个项目；完成后保存缓存并回调（调用方负责切主线程） */
@@ -169,11 +163,12 @@ public final class UpdateChecker {
             return r;
         }
         r.latest = tag;
+        // v21175：仅 ST 判断「有新版」；GR / Love 只展示最新版号
         if (p == ST) {
             int latestBuild = extractBuild(tag);
             r.hasUpdate = latestBuild > 0 && currentBuild > 0 && latestBuild > currentBuild;
         } else {
-            r.hasUpdate = compareVersions(stripV(tag), BASELINES[p]) > 0;
+            r.hasUpdate = false;
         }
         return r;
     }

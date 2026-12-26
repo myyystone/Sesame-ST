@@ -1835,20 +1835,6 @@ public class NativeShellActivity extends BaseActivity {
             permBanner.setOnClickListener(v -> PermissionUtil.checkOrRequestFilePermissions(this));
         }
 
-        // v21165 P0 骨架：今日概览入口卡 → 空壳诊断页（FP6-2 待填充）
-        View todayCard = findViewById(R.id.st_home_today_card);
-        if (todayCard != null) {
-            todayCard.setOnClickListener(v -> {
-                try {
-                    Intent intent = new Intent();
-                    intent.setClassName(this, "io.github.stone.sesame.ui.NativeTodayOverviewActivity");
-                    startActivity(intent);
-                } catch (Throwable t) {
-                    io.github.stone.sesame.util.ToastUtil.show(this, "页面暂不可用");
-                }
-            });
-        }
-
         View card = findViewById(R.id.st_home_stats_card);
         if (card != null) {
             card.setOnTouchListener(new View.OnTouchListener() {

@@ -223,6 +223,7 @@ public final class FieldGroupMap {
         GROUP.put("AntOrchard|orchardFertilizerPackAd", "任务与种植");
         GROUP.put("AntOrchard|orchardManureTask", "任务与种植");
         GROUP.put("AntOrchard|orchardSpreadManure", "任务与种植");
+        GROUP.put("AntOrchard|manureStopThreshold", "任务与种植");
         GROUP.put("AntOrchard|useBatchSpread", "任务与种植");
         GROUP.put("AntOrchard|orchardBreakthrough219", "任务与种植");
         GROUP.put("AntOrchard|orchardSpreadManureSceneList", "任务与种植");

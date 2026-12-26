@@ -147,15 +147,15 @@ public class SettingsPage extends LinearLayout {
         super.onDetachedFromWindow();
     }
 
-    /** 方案 B（v21156）：-1=设置首页（入口+实时摘要）；0..7=对应二级页。v21165 P0 骨架：6→8 入口 */
+    /** 方案 B（v21156）：-1=设置首页（入口+实时摘要）；0..6=对应二级页。v21175 移除定时任务空壳，恢复 7 个入口 */
     private int currentGroup = -1;
     private static final String[] GROUP_TITLES = {
             "自动切号", "登录保护与保活", "运行调度", "查询工具", "AI 答题",
-            "备份与恢复", "定时任务", "关于软件"};
-    private static final String[] GROUP_ICONS = {"⏱️", "🛡️", "🗓️", "🧰", "🧠", "💾", "⏰", "⚙️"};
+            "备份与恢复", "关于软件"};
+    private static final String[] GROUP_ICONS = {"⏱️", "🛡️", "🗓️", "🧰", "🧠", "💾", "⚙️"};
     private static final int[] GROUP_ICON_BG = {
             0xFFF2F4F7, 0xFFF2F4F7, 0xFFF2F4F7, 0xFFF2F4F7, 0xFFF2F4F7,
-            0xFFEBF7EF, 0xFFEBF7EF, 0xFFF2F4F7};
+            0xFFEBF7EF, 0xFFF2F4F7};
     /** 首页入口摘要的刷新动作（与字段行一样定时对齐） */
     private final java.util.List<Runnable> summaryRefreshers = new java.util.ArrayList<>();
 
@@ -202,7 +202,7 @@ public class SettingsPage extends LinearLayout {
 
     /** v21167 P2 网络健壮性（运行调度页「网络与唤醒」卡） */
     private static final String[][] UPDATE_AUTO = {
-            {"update_autoCheck", "自动检查更新", "每天首次启动静默检查 ST/GR/Love 三个项目，有新版在关于入口提示；默认关"},
+            {"update_autoCheck", "自动检查更新", "每天首次启动静默检查 ST/GR/Love 三个项目，ST 有新版时在关于入口提示；默认关"},
     };
 
     /** v21168 P3：项目与更新卡三行「最新」文本引用，检测回调刷新用 */
@@ -524,9 +524,7 @@ public class SettingsPage extends LinearLayout {
                 }
                 case 5:
                     return "整包备份恢复 · 统计导入导出 · 云端 WebDAV · 滚动备份";
-                case 6:
-                    return "待建设 · P6 批次填充（账号 × 模块 × 时间点，跑完自动切回）";
-                case 7: {
+                case 6: {
                     String updates = UpdateChecker.updatesSummary();
                     return "版本 " + aboutVersionText()
                             + " · 隐藏图标 " + (isIconHidden() ? "开" : "关")
@@ -566,9 +564,6 @@ public class SettingsPage extends LinearLayout {
                 break;
             case 5:
                 content.addView(pageBackup());
-                break;
-            case 6:
-                content.addView(pageTaskSchedule());
                 break;
             default:
                 content.addView(aboutHeaderCard());
@@ -1116,12 +1111,16 @@ public class SettingsPage extends LinearLayout {
             } else if (TextUtils.isEmpty(r.latest)) {
                 tv.setText("点按检测新版本");
                 tv.setTextColor(UiKit.TEXT_SECONDARY);
-            } else if (r.hasUpdate) {
+            } else if (p == UpdateChecker.ST && r.hasUpdate) {
                 tv.setText("最新 " + r.latest + " · 有新版");
                 tv.setTextColor(0xFFD93025);
                 tv.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-            } else {
+            } else if (p == UpdateChecker.ST) {
                 tv.setText("最新 " + r.latest + " · 已是最新");
+                tv.setTextColor(0xFF188038);
+            } else {
+                // v21175：GR / Love 只展示最新版号，不再提示「有新版」
+                tv.setText("最新版 " + r.latest);
                 tv.setTextColor(0xFF188038);
             }
         }
@@ -1392,37 +1391,6 @@ public class SettingsPage extends LinearLayout {
         arrow.setTextColor(0xFFC8C9CC);
         row.addView(arrow);
         row.setOnClickListener(v -> onClick.run());
-        return row;
-    }
-
-    /** v21165 P0 骨架：定时任务空壳页（FP6-1 待填充） */
-    private View pageTaskSchedule() {
-        LinearLayout card = newCard();
-
-        TextView intro = new TextView(host);
-        intro.setText("每个账号可加多条计划：时间点（可多个）+ 勾选要跑的模块；到点自动切号 → 只跑选中模块 → 跑完切回原账号。与「自动切号」正常轮换互不影响。");
-        intro.setTextSize(12.5f);
-        intro.setTextColor(UiKit.TEXT_SECONDARY);
-        intro.setPadding(UiKit.dp(host, 14), UiKit.dp(host, 12), UiKit.dp(host, 14), UiKit.dp(host, 10));
-        card.addView(intro);
-
-        card.addView(UiKit.divider(host));
-        card.addView(subTitle("账号计划"));
-        card.addView(pendingRow("添加账号计划", "账号 × 模块 × 时间点；互踢与重复触发为重点测试项", "待建设 · P6-1"));
-        return card;
-    }
-
-    /** v21165 P0 骨架占位行：整行不可点，右侧灰色标注后续批次，功能就位后整行替换 */
-    private View pendingRow(String title, String desc, String tag) {
-        LinearLayout row = UiKit.row(host);
-        row.addView(UiKit.titleBlock(host, title, desc), new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView tv = new TextView(host);
-        tv.setText(tag);
-        tv.setTextSize(11f);
-        tv.setTextColor(0xFFB4BAC6);
-        tv.setSingleLine(true);
-        row.addView(tv);
         return row;
     }
 
