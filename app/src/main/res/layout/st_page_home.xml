@@ -361,6 +361,59 @@
             </LinearLayout>
         </LinearLayout>
 
+        <!-- 今日概览入口卡（v21165 P0 骨架）：点进空壳诊断页，内容待 P6-2 填充 -->
+        <LinearLayout
+            android:id="@+id/st_home_today_card"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/st_bg_card"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingLeft="14dp"
+            android:paddingTop="13dp"
+            android:paddingRight="12dp"
+            android:paddingBottom="13dp">
+
+            <TextView
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:gravity="center"
+                android:text="📋"
+                android:textSize="18sp" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginLeft="12dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="今日概览"
+                    android:textColor="@color/st_text_primary"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="各模块跑没跑 · 接口冷却 · 限停状态（待建设）"
+                    android:textColor="@color/st_text_secondary"
+                    android:textSize="11.5sp" />
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="›"
+                android:textColor="#C8C9CC"
+                android:textSize="18sp" />
+        </LinearLayout>
+
         <TextView
             style="@style/StSectionTitle"
             android:layout_width="wrap_content"

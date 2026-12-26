@@ -41,7 +41,7 @@ import io.github.stone.sesame.util.ClassUtil;
 import io.github.stone.sesame.util.Log;
 
 /**
- * 增强版小程序/小游戏全通道抓包 Hook（仅在 debugMode 开启时安装，只读记录，不修改业务链路）。
+ * 增强版小程序/小游戏全通道抓包 Hook（仅在「小程序/小游戏抓包」开关开启时安装，只读记录，不修改业务链路）。
  *
  * 覆盖通道：
  * 1. OkHttp3/4 HTTP（修复 url() HttpUrl 强转与 ResponseBody 重建问题，改用无损 peekBody）
@@ -334,7 +334,7 @@ public final class MiniProgramCaptureHook {
         } catch (Throwable t) {
             hookedKeys.remove("CLS:" + name);
             if (isDebugOn()) {
-                Log.debug("增强抓包hook安装失败[" + name + "]: " + t.getMessage());
+                Log.mini("增强抓包hook安装失败[" + name + "]: " + t.getMessage());
                 Log.error("增强抓包hook安装失败[" + name + "]: " + t.getMessage());
             }
         }
@@ -368,7 +368,7 @@ public final class MiniProgramCaptureHook {
                     String params = combineHeadersAndBody(headers, bodyStr);
                     enqueuePending("OKHTTP:" + url, "OKHTTP " + (method.isEmpty() ? "?" : method) + " " + url, params);
                 } catch (Throwable t) {
-                    Log.debug("OkHttp before hook err: " + t.getMessage());
+                    Log.mini("OkHttp before hook err: " + t.getMessage());
                 } finally {
                     IN_HOOK.remove();
                 }
@@ -400,14 +400,14 @@ public final class MiniProgramCaptureHook {
                     String params = rec != null ? rec[2] : "";
                     writeRecord(time, methodLine, params, respBody);
                 } catch (Throwable t) {
-                    Log.debug("OkHttp after hook err: " + t.getMessage());
+                    Log.mini("OkHttp after hook err: " + t.getMessage());
                 } finally {
                     IN_HOOK.remove();
                 }
             }
         }).size();
         if (isDebugOn() && count > 0) {
-            Log.debug("增强抓包hook已安装: " + className + ".getResponseWithInterceptorChain(" + count + ") 进程=" + hostProcessName);
+            Log.mini("增强抓包hook已安装: " + className + ".getResponseWithInterceptorChain(" + count + ") 进程=" + hostProcessName);
         }
     }
 
@@ -534,7 +534,7 @@ public final class MiniProgramCaptureHook {
             }
         }).size();
         if (isDebugOn() && count > 0) {
-            Log.debug("增强抓包hook已安装: OkHttpClient.newWebSocket(" + count + ") 进程=" + hostProcessName);
+            Log.mini("增强抓包hook已安装: OkHttpClient.newWebSocket(" + count + ") 进程=" + hostProcessName);
         }
     }
 
@@ -675,7 +675,7 @@ public final class MiniProgramCaptureHook {
             hookedNames.add(mn);
         }
         if (isDebugOn()) {
-            Log.debug("增强抓包hook已安装: WebSocketBridgeExtension 方法=" + hookedNames + " 进程=" + hostProcessName);
+            Log.mini("增强抓包hook已安装: WebSocketBridgeExtension 方法=" + hookedNames + " 进程=" + hostProcessName);
         }
     }
 
@@ -723,7 +723,7 @@ public final class MiniProgramCaptureHook {
             hookedNames.add(mn);
         }
         if (isDebugOn()) {
-            Log.debug("增强抓包hook已安装: WebSocketBridgeCallback 方法=" + hookedNames + " 进程=" + hostProcessName);
+            Log.mini("增强抓包hook已安装: WebSocketBridgeCallback 方法=" + hookedNames + " 进程=" + hostProcessName);
         }
     }
 
@@ -775,7 +775,7 @@ public final class MiniProgramCaptureHook {
         } catch (Throwable ignored) {
         }
         if (isDebugOn() && count > 0) {
-            Log.debug("增强抓包hook已安装: CRVRequestProxy.handleRequest(" + count + ") 进程=" + hostProcessName);
+            Log.mini("增强抓包hook已安装: CRVRequestProxy.handleRequest(" + count + ") 进程=" + hostProcessName);
         }
     }
 
@@ -830,7 +830,7 @@ public final class MiniProgramCaptureHook {
             hookedNames.add(mn);
         }
         if (isDebugOn() && !hookedNames.isEmpty()) {
-            Log.debug("增强抓包hook已安装: " + clazz.getSimpleName() + " 方法=" + hookedNames + " 进程=" + hostProcessName);
+            Log.mini("增强抓包hook已安装: " + clazz.getSimpleName() + " 方法=" + hookedNames + " 进程=" + hostProcessName);
         }
     }
 
@@ -877,7 +877,7 @@ public final class MiniProgramCaptureHook {
             hookedNames.add(mn);
         }
         if (isDebugOn() && !hookedNames.isEmpty()) {
-            Log.debug("增强抓包hook已安装: " + clazz.getSimpleName() + " 方法=" + hookedNames + " 进程=" + hostProcessName);
+            Log.mini("增强抓包hook已安装: " + clazz.getSimpleName() + " 方法=" + hookedNames + " 进程=" + hostProcessName);
         }
     }
 
@@ -910,7 +910,7 @@ public final class MiniProgramCaptureHook {
             }
         }
         if (isDebugOn() && count > 0) {
-            Log.debug("增强抓包hook已安装: DefaultBridgeCallback(" + count + ") 进程=" + hostProcessName);
+            Log.mini("增强抓包hook已安装: DefaultBridgeCallback(" + count + ") 进程=" + hostProcessName);
         }
     }
 
@@ -947,7 +947,7 @@ public final class MiniProgramCaptureHook {
             }
         }).size();
         if (isDebugOn() && count > 0) {
-            Log.debug("增强抓包hook已安装: H5NetworkManager.enqueue(" + count + ") 进程=" + hostProcessName);
+            Log.mini("增强抓包hook已安装: H5NetworkManager.enqueue(" + count + ") 进程=" + hostProcessName);
         }
     }
 
@@ -992,7 +992,7 @@ public final class MiniProgramCaptureHook {
         } catch (Throwable ignored) {
         }
         if (isDebugOn() && count > 0) {
-            Log.debug("增强抓包hook已安装: H5HttpUrlResponse.getInputStream(" + count + ") 进程=" + hostProcessName);
+            Log.mini("增强抓包hook已安装: H5HttpUrlResponse.getInputStream(" + count + ") 进程=" + hostProcessName);
         }
     }
 
@@ -1054,7 +1054,7 @@ public final class MiniProgramCaptureHook {
             hookedNames.add(mn);
         }
         if (isDebugOn() && !hookedNames.isEmpty()) {
-            Log.debug("增强抓包hook已安装: H5NetworkSupervisor 方法=" + hookedNames + " 进程=" + hostProcessName);
+            Log.mini("增强抓包hook已安装: H5NetworkSupervisor 方法=" + hookedNames + " 进程=" + hostProcessName);
         }
     }
 
@@ -1075,7 +1075,7 @@ public final class MiniProgramCaptureHook {
             }
         }).size();
         if (isDebugOn() && count > 0) {
-            Log.debug("增强抓包hook已安装: HttpManager.execute(" + count + ") 进程=" + hostProcessName);
+            Log.mini("增强抓包hook已安装: HttpManager.execute(" + count + ") 进程=" + hostProcessName);
         }
     }
 
@@ -1121,7 +1121,7 @@ public final class MiniProgramCaptureHook {
         } catch (Throwable ignored) {
         }
         if (isDebugOn() && count > 0) {
-            Log.debug("增强抓包hook已安装: HttpUrlRequest(" + count + ") 进程=" + hostProcessName);
+            Log.mini("增强抓包hook已安装: HttpUrlRequest(" + count + ") 进程=" + hostProcessName);
         }
     }
 
@@ -1147,7 +1147,7 @@ public final class MiniProgramCaptureHook {
             }
         }).size();
         if (isDebugOn() && count > 0) {
-            Log.debug("增强抓包hook已安装: HttpWorker(" + count + ") 进程=" + hostProcessName);
+            Log.mini("增强抓包hook已安装: HttpWorker(" + count + ") 进程=" + hostProcessName);
         }
     }
 
@@ -1238,7 +1238,7 @@ public final class MiniProgramCaptureHook {
             }
         }).size();
         if (isDebugOn() && count > 0) {
-            Log.debug("增强抓包hook已安装: RVHttpRequest.Builder.build(" + count + ") 进程=" + hostProcessName);
+            Log.mini("增强抓包hook已安装: RVHttpRequest.Builder.build(" + count + ") 进程=" + hostProcessName);
         }
     }
 
@@ -1259,7 +1259,7 @@ public final class MiniProgramCaptureHook {
             }
         }).size();
         if (isDebugOn() && count > 0) {
-            Log.debug("增强抓包hook已安装: RVHttpRequest.getRequestData(" + count + ") 进程=" + hostProcessName);
+            Log.mini("增强抓包hook已安装: RVHttpRequest.getRequestData(" + count + ") 进程=" + hostProcessName);
         }
     }
 
@@ -1300,7 +1300,7 @@ public final class MiniProgramCaptureHook {
             }
         }).size();
         if (isDebugOn() && count > 0) {
-            Log.debug("增强抓包hook已安装: BridgeDispatcher.dispatch(" + count + ") 进程=" + hostProcessName);
+            Log.mini("增强抓包hook已安装: BridgeDispatcher.dispatch(" + count + ") 进程=" + hostProcessName);
         }
     }
 
@@ -1321,7 +1321,7 @@ public final class MiniProgramCaptureHook {
             }
         }).size();
         if (isDebugOn() && count > 0) {
-            Log.debug("增强抓包hook已安装: NativeCallContext.setParams(" + count + ") 进程=" + hostProcessName);
+            Log.mini("增强抓包hook已安装: NativeCallContext.setParams(" + count + ") 进程=" + hostProcessName);
         }
     }
 
@@ -1346,7 +1346,7 @@ public final class MiniProgramCaptureHook {
             }
         }).size();
         if (isDebugOn() && count > 0) {
-            Log.debug("增强抓包hook已安装: NativeCallContext.Builder.build(" + count + ") 进程=" + hostProcessName);
+            Log.mini("增强抓包hook已安装: NativeCallContext.Builder.build(" + count + ") 进程=" + hostProcessName);
         }
     }
 
@@ -1416,7 +1416,7 @@ public final class MiniProgramCaptureHook {
             hookedNames.add(mn);
         }
         if (isDebugOn() && !hookedNames.isEmpty()) {
-            Log.debug("增强抓包hook已安装: AlipayNetwork 方法=" + hookedNames + " 进程=" + hostProcessName);
+            Log.mini("增强抓包hook已安装: AlipayNetwork 方法=" + hookedNames + " 进程=" + hostProcessName);
         }
     }
 
@@ -1442,7 +1442,7 @@ public final class MiniProgramCaptureHook {
             }
         }).size();
         if (isDebugOn() && count > 0) {
-            Log.debug("增强抓包hook已安装: AlipayRequest(" + count + ") 进程=" + hostProcessName);
+            Log.mini("增强抓包hook已安装: AlipayRequest(" + count + ") 进程=" + hostProcessName);
         }
     }
 
@@ -1526,7 +1526,7 @@ public final class MiniProgramCaptureHook {
         } catch (Throwable ignored) {
         }
         if (isDebugOn() && (outCount > 0 || inCount > 0)) {
-            Log.debug("增强抓包hook已安装: HttpURLConnectionImpl(out=" + outCount + ",in=" + inCount + ") 进程=" + hostProcessName);
+            Log.mini("增强抓包hook已安装: HttpURLConnectionImpl(out=" + outCount + ",in=" + inCount + ") 进程=" + hostProcessName);
         }
     }
 
@@ -1542,7 +1542,7 @@ public final class MiniProgramCaptureHook {
                 public void run() {
                     try {
                         XposedHelpers.callStaticMethod(webViewClass, "setWebContentsDebuggingEnabled", true);
-                        Log.debug("WebView调试已开启(" + className + ") 进程=" + hostProcessName);
+                        Log.mini("WebView调试已开启(" + className + ") 进程=" + hostProcessName);
                     } catch (Throwable ignored) {
                     }
                 }
@@ -1576,7 +1576,7 @@ public final class MiniProgramCaptureHook {
         }).size();
 
         if (isDebugOn() && (vcCount > 0 || ccCount > 0)) {
-            Log.debug("增强抓包hook已安装: " + className + "(vc=" + vcCount + ",cc=" + ccCount + ") 进程=" + hostProcessName);
+            Log.mini("增强抓包hook已安装: " + className + "(vc=" + vcCount + ",cc=" + ccCount + ") 进程=" + hostProcessName);
         }
     }
 
@@ -1854,7 +1854,7 @@ public final class MiniProgramCaptureHook {
     }
 
     private static void writeRecord(String time, String methodLine, String params, String data) {
-        Log.debug("记录\n时间: " + time
+        Log.mini("记录\n时间: " + time
                 + "\n方法: " + (methodLine == null ? "" : methodLine)
                 + "\n参数: " + (params == null ? "" : params)
                 + "\n数据: " + (data == null ? "" : data) + "\n");

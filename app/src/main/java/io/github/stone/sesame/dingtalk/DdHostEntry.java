@@ -1257,14 +1257,30 @@ public class DdHostEntry {
         return out;
     }
 
-    /** 抓包/运行日志开关跟随配置, 设置页保存后发 ACTION_RELOAD 即时生效。 */
+    /**
+     * v21174 P5-2：钉钉日志开关全局一份（global_config.json values 段），
+     * 日志中心切换后发 ACTION_RELOAD 即时生效。缺省：抓包关，其余开。
+     */
     private static void refreshLogSwitches() {
         try {
-            DdConfigV2 cfg = loadConfigForCurrentAccount();
-            DdCapture.setEnabled(cfg.captureEnabledValue());
-            DdRuntime.setEnabled(cfg.runtimeLogEnabledValue());
+            DdCapture.setEnabled(ddGlobalSwitch("captureEnabled", false));
+            DdRuntime.setEnabled(ddGlobalSwitch("runtimeLogEnabled", true));
+            DdWater.setEnabled(ddGlobalSwitch("waterLogEnabled", true));
+            DdRecord.setEnabled(ddGlobalSwitch("recordLogEnabled", true));
         } catch (Throwable t) {
             DdRuntime.log("抓包", "读取日志开关失败: " + t);
+        }
+    }
+
+    private static boolean ddGlobalSwitch(String key, boolean def) {
+        try {
+            String value = DdGlobalConfig.get(key);
+            if (value == null) {
+                return def;
+            }
+            return Boolean.parseBoolean(value);
+        } catch (Throwable t) {
+            return def;
         }
     }
 

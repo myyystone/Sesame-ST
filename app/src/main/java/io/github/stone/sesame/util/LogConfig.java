@@ -11,7 +11,7 @@ import io.github.stone.sesame.util.FileUtil;
 /**
  * 日志分类开关（ST 重建：日志中心每个分类的“是否记录”开关）。
  * 文件：config/log_switch.json，例如 {"record":false}
- * 抓包/调试日志（Log.debug）由 SettingsStore.debugMode 统一控制，不再使用本文件的旧 debug 键。
+ * 抓包相关日志（Log.debug / Log.mini）由 CaptureSwitch 四个独立开关控制，不走本文件。
  * 未写入的 key 默认开启。
  */
 public final class LogConfig {
@@ -54,7 +54,7 @@ public final class LogConfig {
         }
     }
 
-    /** 是否记录该类日志（未设置 = 记录）。抓包日志不走本方法，由 CaptureSwitch 统一判断。 */
+    /** 是否记录该类日志（未设置 = 记录）。抓包相关日志不走本方法，由 CaptureSwitch 各自开关判断。 */
     public static boolean isEnabled(String key) {
         try {
             Map<String, Boolean> map = read();

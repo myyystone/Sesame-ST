@@ -61,3 +61,7 @@ fastlane/readme.md
 
 Xposed-Modules-Repo/
 plugin/
+
+# 构建产物（export 任务生成的 flavor 输出清单）
+app/normal/
+app/compatible/

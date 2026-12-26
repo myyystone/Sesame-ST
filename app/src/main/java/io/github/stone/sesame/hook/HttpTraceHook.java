@@ -74,7 +74,7 @@ public final class HttpTraceHook {
         hooked += hookAlipayRequest(cl);
         if (hooked > 0) {
             installed = true;
-            if (CaptureSwitch.isEnabled()) {
+            if (CaptureSwitch.isTraceEnabled()) {
                 Log.sports("HttpTrace: 已挂载 " + hooked + " 个观察点(轻量模式, 只记 mmstat 域名)");
             }
         } else {
@@ -108,7 +108,7 @@ public final class HttpTraceHook {
                         if (url.length() > 8000) {
                             url = url.substring(0, 8000);
                         }
-                        if (CaptureSwitch.isEnabled()) {
+                        if (CaptureSwitch.isTraceEnabled()) {
                             SportsTrace.record("httpurl", host, url, null);
                             Log.sports("HttpTrace[url]: " + url);
                         }
@@ -213,7 +213,7 @@ public final class HttpTraceHook {
                         if (s.length() > 8000) {
                             s = s.substring(0, 8000);
                         }
-                        if (CaptureSwitch.isEnabled()) {
+                        if (CaptureSwitch.isTraceEnabled()) {
                             SportsTrace.record("httpurl", f.getName(), s, null);
                             Log.sports("HttpTrace[" + f.getName() + "]: " + s);
                         }

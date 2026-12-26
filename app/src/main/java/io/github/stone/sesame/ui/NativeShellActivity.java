@@ -95,9 +95,9 @@ public class NativeShellActivity extends BaseActivity {
     private long pendingManualStartedAt;
     private Runnable manualSwitchTick;
 
-    /** 固定归到「其它日志」的通道，与网页版一致 */
+    /** 固定归到「其它日志」的通道，与网页版一致（v21174 P5-2：抓包相关已独立成「抓包与调试」组） */
     private static final java.util.List<String> FIXED_OTHER = Arrays.asList(
-            "debug", "error", "runtime", "system", "record");
+            "error", "runtime", "system", "record");
 
     /** 日志中心分组（原 StHomeActivity.LOG_GROUPS 搬过来）。
      *  第三列是该开关实际写入 log_switch.json 的 key，必须与 Log.java 各通道 isEnabled 的 key 一致。 */
@@ -117,7 +117,6 @@ public class NativeShellActivity extends BaseActivity {
             {"switchVerify", "切号验证", "switchVerify"},
             {"other", "其他记录", "other"},
             {"record", "全部记录", "record"},
-            {"debug", "抓包日志(含小程序数据)", "debug"},
             {"error", "异常日志", "error"},
             {"runtime", "运行日志", "runtime"}
     };
@@ -182,6 +181,13 @@ public class NativeShellActivity extends BaseActivity {
         }
         registerManualSwitchReceiver();
         select(start);
+
+        // v21168 P3：自动检查更新（开关开且当天未查才静默检测 ST/GR/Love，只写缓存不打扰界面）
+        try {
+            int build = getPackageManager().getPackageInfo(getPackageName(), 0).versionCode;
+            io.github.stone.sesame.util.UpdateChecker.autoCheckIfNeeded(build);
+        } catch (Throwable ignored) {
+        }
     }
 
     private void select(int index) {
@@ -1330,15 +1336,30 @@ public class NativeShellActivity extends BaseActivity {
         params.topMargin = dp(10);
         box.addView(logGroupCard("其它日志", otherList, dir, today, false), params);
         addDdLogGroup(box, today);
+        // v21174 P5-2：抓包与调试卡片固定放在钉钉卡片后面
+        addCaptureDebugGroup(box, today);
     }
 
     private static final String[][] DD_LOG_GROUPS = {
             {"water", "执行结果(要情)"},
             {"record", "过程记录(记录)"},
             {"energy", "能量"},
-            {"runtime", "运行详情(运行)"},
-            {"debug", "抓包"}
+            {"runtime", "运行详情(运行)"}
     };
+
+    /** 钉钉日志开关（全局键）：null = 无开关（能量是核贴/汇总数据源，保持一直同步） */
+    private static String ddLogSwitchKey(String key) {
+        switch (key) {
+            case "water":
+                return "waterLogEnabled";
+            case "record":
+                return "recordLogEnabled";
+            case "runtime":
+                return "runtimeLogEnabled";
+            default:
+                return null;
+        }
+    }
 
     private void addDdLogGroup(LinearLayout box, String today) {
         boolean open = getSharedPreferences("st_log_ui", MODE_PRIVATE)
@@ -1366,7 +1387,7 @@ public class NativeShellActivity extends BaseActivity {
                     }
                 } catch (Throwable ignored) {
                 }
-                card.addView(ddLogRow(key, name, size));
+                card.addView(ddLogRow(key, name, size, ddLogSwitchKey(key)));
             }
         }
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
@@ -1375,7 +1396,7 @@ public class NativeShellActivity extends BaseActivity {
         box.addView(card, params);
     }
 
-    private View ddLogRow(final String key, String name, long size) {
+    private View ddLogRow(final String key, String name, long size, String switchKey) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -1401,12 +1422,267 @@ public class NativeShellActivity extends BaseActivity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         sizeParams.rightMargin = dp(10);
         row.addView(tvSize, sizeParams);
-        TextView arrow = new TextView(this);
-        arrow.setText("›");
-        arrow.setTextSize(16);
-        arrow.setTextColor(Color.parseColor("#C8C9CC"));
-        row.addView(arrow);
+        if (switchKey != null) {
+            Switch sw = new Switch(this);
+            sw.setChecked(ddGlobalSwitch(switchKey, true));
+            UiKit.bindSwitch(sw, isChecked -> onCaptureSwitchChanged(switchKey, isChecked), 22, 36);
+            row.addView(sw, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+        // v21174：日志中心所有行统一不带右箭头
         return row;
+    }
+
+    // ==================== 抓包与调试（v21174 P5-2：四个独立开关 + 钉钉抓包） ====================
+
+    /** PC 调试端口探测缓存：-1 未知 / 0 未监听 / 1 监听中（后台探测 + 3 秒内复用，避免卡日志页） */
+    private volatile int pcDebugProbeState = -1;
+    private volatile long pcDebugProbeAt;
+    private volatile boolean pcDebugProbing;
+    private TextView pcDebugStatusView;
+
+    private void addCaptureDebugGroup(LinearLayout box, final String today) {
+        final boolean open = getSharedPreferences("st_log_ui", MODE_PRIVATE)
+                .getBoolean("log_open_capture", true);
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackgroundResource(R.drawable.st_bg_card);
+        card.addView(UiKit.groupHeader(this, "抓包与调试", 5, " 项", open, () -> {
+            getSharedPreferences("st_log_ui", MODE_PRIVATE)
+                    .edit().putBoolean("log_open_capture", !open).apply();
+            buildLogPage();
+        }));
+        if (open) {
+            File logDir = FileUtil.LOG_DIRECTORY_FILE;
+            // ① 小程序/小游戏抓包（独立 mini 日志）
+            card.addView(captureDebugRow("capture_miniProgramEnabled", false,
+                    "小程序/小游戏抓包", formatSize(todayLogSize(logDir, "mini", today)),
+                    () -> openLogDetail("mini", "小程序/小游戏抓包", false)));
+            card.addView(divider());
+            // ② 抓包日志（普通 debug 日志）
+            card.addView(captureDebugRow("capture_debugLogEnabled", false,
+                    "抓包日志", formatSize(todayLogSize(logDir, "debug", today)),
+                    () -> openLogDetail("debug", "抓包日志", false)));
+            card.addView(divider());
+            // ③ 原始报文 trace（只显示当天大小，不点开）
+            card.addView(captureDebugRow("capture_traceEnabled", false,
+                    "原始报文 trace", formatSize(traceTodaySize(today)), null));
+            card.addView(divider());
+            // ④ PC 调试接口（显示端口实际监听状态）
+            TextView status = new TextView(this);
+            status.setTextSize(12);
+            status.setTextColor(color(R.color.st_text_secondary));
+            card.addView(captureDebugRow("capture_pcDebugEnabled", false,
+                    "PC 调试接口", null, null, status));
+            bindPcDebugStatus(status);
+            card.addView(divider());
+            // ⑤ 钉钉抓包（钉钉目录，全局配置 captureEnabled）
+            card.addView(captureDebugRow("captureEnabled", false,
+                    "钉钉抓包", formatSize(ddTodaySize(today)),
+                    () -> openLogDetail("debug", "钉钉-抓包", true)));
+        }
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.topMargin = dp(10);
+        box.addView(card, params);
+    }
+
+    private View captureDebugRow(final String switchKey, boolean switchDefault,
+                                 String title, String rightValue,
+                                 final Runnable onClick) {
+        return captureDebugRow(switchKey, switchDefault, title, rightValue, onClick, null);
+    }
+
+    private View captureDebugRow(final String switchKey, boolean switchDefault,
+                                 String title, String rightValue,
+                                 final Runnable onClick, TextView extraView) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(24), dp(6), dp(12), dp(6));
+        if (onClick != null) {
+            row.setOnClickListener(v -> onClick.run());
+        }
+        TextView tvName = new TextView(this);
+        tvName.setText(title);
+        tvName.setTextSize(14.5f);
+        tvName.setTextColor(color(R.color.st_text_primary));
+        row.addView(tvName, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        if (rightValue != null) {
+            TextView tvValue = new TextView(this);
+            tvValue.setText(rightValue);
+            tvValue.setTextSize(12);
+            tvValue.setTextColor(color(R.color.st_text_secondary));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.rightMargin = dp(10);
+            row.addView(tvValue, lp);
+        }
+        if (extraView != null) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.rightMargin = dp(10);
+            row.addView(extraView, lp);
+        }
+        Switch sw = new Switch(this);
+        sw.setChecked(captureSwitchValue(switchKey, switchDefault));
+        UiKit.bindSwitch(sw, isChecked -> onCaptureSwitchChanged(switchKey, isChecked), 22, 36);
+        row.addView(sw, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        // v21174：本卡片 5 行统一不带右箭头（能点开的行保留点击查看，不显示 ›）
+        return row;
+    }
+
+    private boolean captureSwitchValue(String key, boolean def) {
+        try {
+            switch (key) {
+                case "capture_miniProgramEnabled":
+                    return io.github.stone.sesame.util.CaptureSwitch.isMiniProgramEnabled();
+                case "capture_debugLogEnabled":
+                    return io.github.stone.sesame.util.CaptureSwitch.isDebugLogEnabled();
+                case "capture_traceEnabled":
+                    return io.github.stone.sesame.util.CaptureSwitch.isTraceEnabled();
+                case "capture_pcDebugEnabled":
+                    return io.github.stone.sesame.util.CaptureSwitch.isPcDebugEnabled();
+                default:
+                    return ddGlobalSwitch(key, def);
+            }
+        } catch (Throwable t) {
+            return def;
+        }
+    }
+
+    /** 抓包与调试开关：支付宝四键写 settings.json；钉钉键写全局配置并发 ACTION_RELOAD */
+    private void onCaptureSwitchChanged(String key, boolean checked) {
+        try {
+            if (key != null && key.startsWith("capture_")) {
+                SettingsStore.put(key, String.valueOf(checked));
+                io.github.stone.sesame.data.ModelField<?> field =
+                        SettingsStore.getFields().get(key);
+                if (field != null) {
+                    field.setConfigValue(String.valueOf(checked));
+                }
+                io.github.stone.sesame.util.CaptureSwitch.invalidate();
+            } else {
+                DdGlobalConfig.put(key, String.valueOf(checked));
+                notifyDdReload();
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static boolean ddGlobalSwitch(String key, boolean def) {
+        try {
+            String value = DdGlobalConfig.get(key);
+            if (value == null) {
+                return def;
+            }
+            return Boolean.parseBoolean(value);
+        } catch (Throwable t) {
+            return def;
+        }
+    }
+
+    private void notifyDdReload() {
+        try {
+            Intent intent = new Intent(DdHostEntry.ACTION_RELOAD);
+            intent.setPackage(DdHostEntry.PACKAGE_NAME);
+            sendBroadcast(intent);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void openLogDetail(String key, String name, boolean dd) {
+        Intent intent = new Intent(this, LogDetailActivity.class);
+        intent.putExtra("key", key);
+        intent.putExtra("name", name);
+        if (dd) {
+            intent.putExtra("dd", true);
+        }
+        startActivity(intent);
+    }
+
+    private static long todayLogSize(File dir, String key, String today) {
+        try {
+            File f = new File(dir, key + "." + today + ".log");
+            return f.exists() ? f.length() : 0L;
+        } catch (Throwable t) {
+            return 0L;
+        }
+    }
+
+    private static long ddTodaySize(String today) {
+        try {
+            return todayLogSize(DdConfig.getLogDirectory(), "debug", today);
+        } catch (Throwable t) {
+            return 0L;
+        }
+    }
+
+    /** 当天 trace 文件合计大小（trace/*-当天日期*.jsonl，含分卷） */
+    private static long traceTodaySize(String today) {
+        long total = 0L;
+        try {
+            File dir = new File(FileUtil.MAIN_DIRECTORY_FILE, "trace");
+            File[] files = dir.listFiles();
+            if (files != null) {
+                for (File f : files) {
+                    if (f != null && f.isFile() && f.getName().endsWith(".jsonl")
+                            && f.getName().contains(today)) {
+                        total += f.length();
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return total;
+    }
+
+    private void bindPcDebugStatus(final TextView view) {
+        pcDebugStatusView = view;
+        long now = System.currentTimeMillis();
+        int state = pcDebugProbeState;
+        if (state == -1 || now - pcDebugProbeAt > 3000L) {
+            view.setText("检测中…");
+            if (!pcDebugProbing) {
+                pcDebugProbing = true;
+                Thread t = new Thread(() -> {
+                    final boolean listening = probeLocalPort("127.0.0.1", 8080);
+                    pcDebugProbeState = listening ? 1 : 0;
+                    pcDebugProbeAt = System.currentTimeMillis();
+                    pcDebugProbing = false;
+                    runOnUiThread(() -> {
+                        TextView target = pcDebugStatusView;
+                        if (target != null) {
+                            target.setText(pcDebugProbeState == 1 ? "监听中" : "未监听");
+                        }
+                    });
+                }, "st-pcdebug-probe");
+                t.setDaemon(true);
+                t.start();
+            }
+        } else {
+            view.setText(state == 1 ? "监听中" : "未监听");
+        }
+    }
+
+    private static boolean probeLocalPort(String host, int port) {
+        java.net.Socket socket = null;
+        try {
+            socket = new java.net.Socket();
+            socket.connect(new java.net.InetSocketAddress(host, port), 350);
+            return true;
+        } catch (Throwable t) {
+            return false;
+        } finally {
+            try {
+                if (socket != null) {
+                    socket.close();
+                }
+            } catch (Throwable ignored) {
+            }
+        }
     }
 
     private View logGroupCard(String title, java.util.List<String[]> items,
@@ -1462,13 +1738,6 @@ public class NativeShellActivity extends BaseActivity {
     }
 
     private boolean isLogEnabled(String key, String cfgKey) {
-        if ("debug".equals(key)) {
-            try {
-                return SettingsStore.getDebugMode() != null && SettingsStore.getDebugMode().getValue();
-            } catch (Throwable t) {
-                return false;
-            }
-        }
         try {
             return LogConfig.isEnabled(cfgKey);
         } catch (Throwable t) {
@@ -1507,33 +1776,13 @@ public class NativeShellActivity extends BaseActivity {
         Switch sw = new Switch(this);
         sw.setChecked(enabled);
         io.github.stone.sesame.ui.nativeui.UiKit.bindSwitch(sw, isChecked -> {
-            if ("debug".equals(key)) {
-                try {
-                    SettingsStore.put("debugMode", String.valueOf(isChecked));
-                    if (SettingsStore.getDebugMode() != null) {
-                        SettingsStore.getDebugMode().setConfigValue(String.valueOf(isChecked));
-                    }
-                    io.github.stone.sesame.util.CaptureSwitch.invalidate();
-                } catch (Throwable ignored) {
-                }
-            } else {
-                LogConfig.setEnabled(cfgKey, isChecked);
-            }
+            LogConfig.setEnabled(cfgKey, isChecked);
             // 开关一变，分组和排序要跟着变（关掉的挪到「其它日志」末尾，打开的回「常用」）
             row.postDelayed(this::buildLogPage, 250);
         }, 22, 36);
         row.addView(sw, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        TextView arrow = new TextView(this);
-        arrow.setText("›");
-        arrow.setTextSize(16);
-        arrow.setTextColor(Color.parseColor("#C8C9CC"));
-        LinearLayout.LayoutParams arrowParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        arrowParams.leftMargin = dp(6);
-        row.addView(arrow, arrowParams);
-
+        // v21174：日志中心所有行统一不带右箭头
         return row;
     }
 
@@ -1584,6 +1833,20 @@ public class NativeShellActivity extends BaseActivity {
         View permBanner = findViewById(R.id.st_home_perm_banner);
         if (permBanner != null) {
             permBanner.setOnClickListener(v -> PermissionUtil.checkOrRequestFilePermissions(this));
+        }
+
+        // v21165 P0 骨架：今日概览入口卡 → 空壳诊断页（FP6-2 待填充）
+        View todayCard = findViewById(R.id.st_home_today_card);
+        if (todayCard != null) {
+            todayCard.setOnClickListener(v -> {
+                try {
+                    Intent intent = new Intent();
+                    intent.setClassName(this, "io.github.stone.sesame.ui.NativeTodayOverviewActivity");
+                    startActivity(intent);
+                } catch (Throwable t) {
+                    io.github.stone.sesame.util.ToastUtil.show(this, "页面暂不可用");
+                }
+            });
         }
 
         View card = findViewById(R.id.st_home_stats_card);

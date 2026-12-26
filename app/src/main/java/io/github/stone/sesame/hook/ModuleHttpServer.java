@@ -71,8 +71,8 @@ public class ModuleHttpServer extends NanoHTTPD {
      */
     @Override
     public Response serve(IHTTPSession session) {
-        // v21158：仅抓包开关开启时接口才可用
-        if (!io.github.stone.sesame.util.CaptureSwitch.isEnabled()) {
+        // v21174 P5-2：仅 PC 调试接口开关开启时接口才可用
+        if (!io.github.stone.sesame.util.CaptureSwitch.isPcDebugEnabled()) {
             return notFound();
         }
         String uri = session.getUri();

@@ -44,8 +44,8 @@ public class ModuleHttpServerManager {
             return;
         }
         
-        // v21158：仅抓包开关开启时才启动本机调试 HTTP 服务（只监听 127.0.0.1）
-        if (!io.github.stone.sesame.util.CaptureSwitch.isEnabled()) {
+        // v21174 P5-2：仅 PC 调试接口独立开关开启时才启动本机调试 HTTP 服务（只监听 127.0.0.1）
+        if (!io.github.stone.sesame.util.CaptureSwitch.isPcDebugEnabled()) {
             stop();
             return;
         }

@@ -114,6 +114,15 @@ public class Log {
                     .flattener(new PatternFlattener("{d HH:mm:ss.SSS} {t}: {m}"))
                     .build()).build();
 
+    /** v21174 P5-2：小程序/小游戏抓包日志独立文件 mini.yyyy-MM-dd.log */
+    private static final Logger miniLogger = XLog.tag("MINI").printers(
+            new FilePrinter.Builder(FileUtil.LOG_DIRECTORY_FILE.getPath())
+                    .fileNameGenerator(new CustomDateFileNameGenerator("mini"))
+                    .backupStrategy(new NeverBackupStrategy())
+                    .cleanStrategy(new NeverCleanStrategy())
+                    .flattener(new PatternFlattener("{d HH:mm:ss.SSS} {t}: {m}"))
+                    .build()).build();
+
     private static final Logger forestLogger = XLog.tag("FOREST").printers(
             new FilePrinter.Builder(FileUtil.LOG_DIRECTORY_FILE.getPath())
                     .fileNameGenerator(new CustomDateFileNameGenerator("forest"))
@@ -267,8 +276,15 @@ private static final Logger switchVerifyLogger = XLog.tag("SWITCHVERIFY").printe
     }
 
     public static void debug(String s) {
-        if (CaptureSwitch.isEnabled()) {
+        if (CaptureSwitch.isDebugLogEnabled()) {
             debugLogger.d(s);
+        }
+    }
+
+    /** 小程序/小游戏抓包记录（独立开关 + 独立文件，与抓包日志互不牵连） */
+    public static void mini(String s) {
+        if (CaptureSwitch.isMiniProgramEnabled()) {
+            miniLogger.d(s);
         }
     }
 

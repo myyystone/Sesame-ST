@@ -121,30 +121,37 @@ public class NativeDdConfigActivity extends BaseActivity {
     private static final String MODULE_PUBLIC = "public";
     private static final int MENU_GROUP_SOURCE = 0xD001;
 
-    /** GR 基础页：账号级字段 + 同页的授权续绑字段；2 个 keepalive 字段归公共设置。 */
-    private static final String[] BASIC_FIELDS = {
+    /**
+     * v21174 P5-2：基础（全局唯一一份）= 原基础字段 + 原公共设置，分 6 个可折叠分组。
+     * 抓包、运行日志两个开关已搬去日志中心，不在此显示；
+     * 原公共设置的「切号」「账号与保活」由独立渲染方法负责。
+     */
+    private static final String[] BASIC_GROUP_RUN = {
             DdConfigV2.F_ENABLED,
             DdConfigV2.F_INTERVAL,
             DdConfigV2.F_EXEC_AT_TIMES,
+            DdConfigV2.F_GROUP_INTERVAL,
+            DdConfigV2.F_RETRY
+    };
+    private static final String[] BASIC_GROUP_EMOTION = {
             DdConfigV2.F_PER_USER_LIMIT,
             DdConfigV2.F_DAILY_MSG_LIMIT,
             DdConfigV2.F_DAILY_USER_LIMIT,
-            DdConfigV2.F_MAX_SCAN,
-            DdConfigV2.F_HISTORY_TIMEOUT,
             DdConfigV2.F_EMOTION_ANY_DAY,
             DdConfigV2.F_EMOTION_PER_MINUTE,
             DdConfigV2.F_EMOTION_GAP_MS,
             DdConfigV2.F_EMOTION_CONFIRM_MS,
             DdConfigV2.F_RECONCILE_GAP,
+            DdConfigV2.F_MAX_SCAN,
+            DdConfigV2.F_HISTORY_TIMEOUT
+    };
+    private static final String[] BASIC_GROUP_WATER = {
             DdConfigV2.F_WATER_RANK_REFRESH,
-            DdConfigV2.F_WATER_CONTINUE_OVER200,
-            DdConfigV2.F_GROUP_INTERVAL,
-            DdConfigV2.F_RETRY,
+            DdConfigV2.F_WATER_CONTINUE_OVER200
+    };
+    private static final String[] BASIC_GROUP_KEEP = {
             DdConfigV2.F_MESSAGE_KEEP_DAYS,
-            DdConfigV2.F_LOG_KEEP_DAYS,
-            DdConfigV2.F_RUNTIME_LOG,
-            DdConfigV2.F_CAPTURE,
-            DdConfigV2.F_AUTH_REBIND
+            DdConfigV2.F_LOG_KEEP_DAYS
     };
 
     private static final String[] REMIND_FIELDS = DdConfigV2.REMIND_FIELD_CODES;
@@ -271,8 +278,9 @@ public class NativeDdConfigActivity extends BaseActivity {
                     return;
                 }
                 if (DdHostEntry.ACTION_SWITCH_ACCOUNTS_UPDATED.equals(intent.getAction())) {
-                    if (level == LEVEL_FIELDS && MODULE_PUBLIC.equals(currentModule)) {
-                        renderPublicSettings();
+                    if (level == LEVEL_FIELDS && (MODULE_BASIC.equals(currentModule)
+                            || MODULE_PUBLIC.equals(currentModule))) {
+                        renderBasicSettings();
                     }
                     return;
                 }
@@ -426,9 +434,12 @@ public class NativeDdConfigActivity extends BaseActivity {
         content.addView(section);
 
         LinearLayout card = UiKit.card(this);
-        card.addView(moduleRow("基础", "总开关 / 执行间隔 / 限制 / 日志开关 / 授权续绑",
-                MODULE_BASIC));
-        card.addView(UiKit.divider(this));
+        // v21174 P5-2：基础只保留在全局配置（所有钉钉账号共用一份），账号页不再显示
+        if (globalEdit) {
+            card.addView(moduleRow("基础", "运行控制 / 切号 / 账号与保活 / 贴贴限制 / 浇水 / 保留",
+                    MODULE_BASIC));
+            card.addView(UiKit.divider(this));
+        }
         card.addView(moduleRow("提醒", "群成员提醒 / 模板 / 时段 / 提醒发送",
                 MODULE_REMIND));
         card.addView(UiKit.divider(this));
@@ -450,11 +461,6 @@ public class NativeDdConfigActivity extends BaseActivity {
             card.addView(UiKit.divider(this));
             card.addView(moduleRow("贴情", "当天群成员贴出/收到统计与成员互贴明细",
                     MODULE_TA));
-        }
-        if (globalEdit) {
-            card.addView(UiKit.divider(this));
-            card.addView(moduleRow("公共设置", "自动切号 / 账号顺序 / 账号关联 / 解锁限制 / 保活",
-                    MODULE_PUBLIC));
         }
         content.addView(card);
 
@@ -695,8 +701,8 @@ public class NativeDdConfigActivity extends BaseActivity {
         pruneAccountGroupsIfNeeded();
         currentModule = module;
         switchLevel(LEVEL_FIELDS);
-        if (MODULE_PUBLIC.equals(module)) {
-            renderPublicSettings();
+        if (MODULE_BASIC.equals(module) || MODULE_PUBLIC.equals(module)) {
+            renderBasicSettings();
             return;
         }
         if (MODULE_VERIFY.equals(module)) {
@@ -720,10 +726,8 @@ public class NativeDdConfigActivity extends BaseActivity {
             return;
         }
         content.removeAllViews();
-        String[] fields = MODULE_BASIC.equals(module) ? BASIC_FIELDS
-                : (MODULE_WATER.equals(module) ? WATER_FIELDS : REMIND_FIELDS);
-        setBaseTitle(MODULE_BASIC.equals(module) ? "基础"
-                : (MODULE_WATER.equals(module) ? "浇水" : "提醒"));
+        String[] fields = MODULE_WATER.equals(module) ? WATER_FIELDS : REMIND_FIELDS;
+        setBaseTitle(MODULE_WATER.equals(module) ? "浇水" : "提醒");
         showScopeSubtitle();
 
         LinearLayout card = UiKit.card(this);
@@ -1646,104 +1650,167 @@ public class NativeDdConfigActivity extends BaseActivity {
         return block;
     }
 
-    private void renderPublicSettings() {
-        currentModule = MODULE_PUBLIC;
+    private boolean basicGroupOpen(String key) {
+        return getSharedPreferences("dd_basic_ui", MODE_PRIVATE)
+                .getBoolean("open_" + key, true);
+    }
+
+    private void toggleBasicGroup(String key) {
+        getSharedPreferences("dd_basic_ui", MODE_PRIVATE)
+                .edit().putBoolean("open_" + key, !basicGroupOpen(key)).apply();
+        renderBasicSettings();
+    }
+
+    /**
+     * v21174 P5-2：基础页（全局唯一一份）= 原基础 + 原公共设置，分 6 个可折叠分组：
+     * 运行控制 5 / 切号 8 / 账号与保活 4 / 贴贴限制 10 / 浇水 2 / 保留 2（共 31 项）。
+     * 抓包、运行日志两个日志开关已搬到日志中心，不在此显示。
+     */
+    private void renderBasicSettings() {
+        currentModule = MODULE_BASIC;
         switchLevel(LEVEL_FIELDS);
         content.removeAllViews();
-        setBaseTitle("公共设置");
+        setBaseTitle("基础");
         setBaseSubtitle("全局配置");
 
-        DdAccountSwitchConfig.Snapshot snapshot = DdAccountSwitchConfig.readFresh();
-        TextView section = new TextView(this);
-        section.setText("公共设置（所有钉钉账号共用，写入 global_config.json）");
-        section.setTextColor(UiKit.TEXT_SECONDARY);
-        section.setTextSize(12);
-        section.setPadding(UiKit.dp(this, 4), 0, 0, UiKit.dp(this, 6));
-        content.addView(section);
+        TextView hint = new TextView(this);
+        hint.setText("所有钉钉账号共用这一份基础配置（全局唯一），账号不再单独设置基础项");
+        hint.setTextColor(UiKit.TEXT_SECONDARY);
+        hint.setTextSize(12);
+        hint.setPadding(UiKit.dp(this, 4), 0, 0, UiKit.dp(this, 6));
+        content.addView(hint);
 
-        LinearLayout card = UiKit.card(this);
-        card.addView(UiKit.switchRow(this, "解除登录账号数限制", "账号上限 Hook",
-                snapshot.isUnlockAccountLimitEnabled(), true, checked ->
-                        updatePublic(latest -> latest.setUnlockAccountLimitEnabled(checked))));
-        card.addView(UiKit.divider(this));
-        card.addView(UiKit.switchRow(this, "自动切换登录账号", "按账号顺序自动切换",
-                snapshot.isAccountSwitchEnabled(), true, checked ->
-                        updatePublic(latest -> latest.setAccountSwitchEnabled(checked))));
-        card.addView(UiKit.divider(this));
-        card.addView(UiKit.inputRow(this, "切号间隔(分钟)", "0 = 任务完成立即切",
-                String.valueOf(snapshot.getAccountSwitchIntervalMinutes()), "0", true, true,
-                text -> updatePublic(latest -> latest.setAccountSwitchIntervalMinutes(parseInt(text)))));
-        card.addView(UiKit.divider(this));
-        card.addView(UiKit.inputRow(this, "切号轮次间隔(分钟)", "0 = 不等待",
-                String.valueOf(snapshot.getAccountSwitchRoundIntervalMinutes()), "0", true, true,
-                text -> updatePublic(latest -> latest.setAccountSwitchRoundIntervalMinutes(parseInt(text)))));
-        card.addView(UiKit.divider(this));
+        addBasicFieldGroup("run", "运行控制", BASIC_GROUP_RUN);
+        addBasicSwitchGroup();
+        addBasicAccountGroup();
+        addBasicFieldGroup("emotion", "贴贴限制", BASIC_GROUP_EMOTION);
+        addBasicFieldGroup("water", "浇水", BASIC_GROUP_WATER);
+        addBasicFieldGroup("keep", "保留", BASIC_GROUP_KEEP);
+    }
 
-        int switchCount = snapshot.getSwitchEnabledAccounts().size();
-        card.addView(UiKit.valueRow(this, "账号顺序配置列表",
-                "账号数：" + snapshot.getAccountSwitchAccounts().size() + " / 勾选：" + switchCount,
-                "进入 ›", this::showAccountOrderDialog));
-        card.addView(UiKit.divider(this));
-        card.addView(UiKit.valueRow(this, "同步钉钉账号列表",
-                "从钉钉当前登录态重新读取可切号账号", "同步 ›",
-                this::requestSwitchAccountsSync));
-        card.addView(UiKit.divider(this));
-        String holdUid = snapshot.getAccountSwitchFinalAccountUid();
-        String holdLabel = findDingAccountLabel(snapshot.getAccountSwitchAccounts(), holdUid);
-        card.addView(UiKit.valueRow(this, "常态保持账号(轮完切入)",
-                "当前：" + (TextUtils.isEmpty(holdLabel) ? "未设置" : holdLabel),
-                "选择 ›", this::showHoldAccountDialog));
-        card.addView(UiKit.divider(this));
-        String schedule = TextUtils.join(",", snapshot.getAccountSwitchScheduleTimes());
-        card.addView(UiKit.valueRow(this, "切换账号定时执行", "如 0800,2000",
-                TextUtils.isEmpty(schedule) ? "未设置 ›" : schedule + " ›",
-                this::editAccountSwitchTimes));
-        card.addView(UiKit.divider(this));
-        card.addView(UiKit.switchRow(this, "保活 Alipay", "钉钉运行时唤醒支付宝",
-                snapshot.isKeepAliveAlipayEnabled(), true, checked ->
-                        updatePublic(latest -> latest.setKeepAliveAlipayEnabled(checked))));
-        card.addView(UiKit.divider(this));
-        card.addView(UiKit.inputRow(this, "保活检测间隔(分钟)", "定时检查支付宝是否存活",
-                String.valueOf(snapshot.getKeepAliveIntervalMinutes()), "15", true, true,
-                text -> updatePublic(latest -> latest.setKeepAliveIntervalMinutes(parseInt(text)))));
-        content.addView(card);
-
-        LinearLayout.LayoutParams mappingHeadParams = new LinearLayout.LayoutParams(
+    private void addBasicGroupCard(LinearLayout card) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        mappingHeadParams.topMargin = UiKit.dp(this, 14);
-        TextView mappingHead = new TextView(this);
-        mappingHead.setText("钉钉账号 ↔ 实名支付宝账号关联");
-        mappingHead.setTextColor(UiKit.TEXT_SECONDARY);
-        mappingHead.setTextSize(12);
-        mappingHead.setPadding(UiKit.dp(this, 4), 0, 0, UiKit.dp(this, 6));
-        content.addView(mappingHead, mappingHeadParams);
+        lp.topMargin = UiKit.dp(this, 10);
+        content.addView(card, lp);
+    }
 
-        LinearLayout mappingCard = UiKit.card(this);
-        List<DdAccountSwitchConfig.Account> dingAccounts = loadDingTalkAccounts(snapshot);
-        if (dingAccounts.isEmpty()) {
-            TextView empty = new TextView(this);
-            empty.setText("暂无钉钉账号，宿主同步账号后会出现在这里。");
-            empty.setTextColor(UiKit.TEXT_SECONDARY);
-            empty.setTextSize(13);
-            empty.setPadding(UiKit.dp(this, 16), UiKit.dp(this, 14),
-                    UiKit.dp(this, 16), UiKit.dp(this, 14));
-            mappingCard.addView(empty);
-        } else {
-            Map<String, String> mapping = snapshot.getDingTalkAlipayUidMap();
+    private void addBasicFieldGroup(String groupKey, String title, String[] codes) {
+        boolean open = basicGroupOpen(groupKey);
+        LinearLayout card = UiKit.card(this);
+        card.addView(UiKit.groupHeader(this, title, codes.length, " 项", open,
+                () -> toggleBasicGroup(groupKey)));
+        if (open) {
             boolean first = true;
-            for (DdAccountSwitchConfig.Account account : dingAccounts) {
+            for (String code : codes) {
+                ModelField<?> field = config == null ? null : config.get(code);
+                if (field == null) {
+                    continue;
+                }
                 if (!first) {
-                    mappingCard.addView(UiKit.divider(this));
+                    card.addView(UiKit.divider(this));
                 }
                 first = false;
-                String mapped = mapping == null ? null : mapping.get(account.getUid());
-                mappingCard.addView(UiKit.valueRow(this, dingTalkAccountLabel(account),
-                        "钉钉 UID " + account.getUid(),
-                        TextUtils.isEmpty(mapped) ? "未关联 ›" : mapped + " ›",
-                        () -> showAlipayMappingDialog(account)));
+                card.addView(buildFieldRow(field));
             }
         }
-        content.addView(mappingCard);
+        addBasicGroupCard(card);
+    }
+
+    /** 切号组（原公共设置 8 项，写 global_config.json 的 public 段） */
+    private void addBasicSwitchGroup() {
+        boolean open = basicGroupOpen("switch");
+        DdAccountSwitchConfig.Snapshot snapshot = DdAccountSwitchConfig.readFresh();
+        LinearLayout card = UiKit.card(this);
+        card.addView(UiKit.groupHeader(this, "切号", 8, " 项", open,
+                () -> toggleBasicGroup("switch")));
+        if (open) {
+            card.addView(UiKit.switchRow(this, "解除登录账号数限制", "账号上限 Hook",
+                    snapshot.isUnlockAccountLimitEnabled(), true, checked ->
+                            updatePublic(latest -> latest.setUnlockAccountLimitEnabled(checked))));
+            card.addView(UiKit.divider(this));
+            card.addView(UiKit.switchRow(this, "自动切换登录账号", "按账号顺序自动切换",
+                    snapshot.isAccountSwitchEnabled(), true, checked ->
+                            updatePublic(latest -> latest.setAccountSwitchEnabled(checked))));
+            card.addView(UiKit.divider(this));
+            card.addView(UiKit.inputRow(this, "切号间隔(分钟)", "0 = 任务完成立即切",
+                    String.valueOf(snapshot.getAccountSwitchIntervalMinutes()), "0", true, true,
+                    text -> updatePublic(latest -> latest.setAccountSwitchIntervalMinutes(parseInt(text)))));
+            card.addView(UiKit.divider(this));
+            card.addView(UiKit.inputRow(this, "切号轮次间隔(分钟)", "0 = 不等待",
+                    String.valueOf(snapshot.getAccountSwitchRoundIntervalMinutes()), "0", true, true,
+                    text -> updatePublic(latest -> latest.setAccountSwitchRoundIntervalMinutes(parseInt(text)))));
+            card.addView(UiKit.divider(this));
+            int switchCount = snapshot.getSwitchEnabledAccounts().size();
+            card.addView(UiKit.valueRow(this, "账号顺序配置列表",
+                    "账号数：" + snapshot.getAccountSwitchAccounts().size() + " / 勾选：" + switchCount,
+                    "进入 ›", this::showAccountOrderDialog));
+            card.addView(UiKit.divider(this));
+            card.addView(UiKit.valueRow(this, "同步钉钉账号列表",
+                    "从钉钉当前登录态重新读取可切号账号", "同步 ›",
+                    this::requestSwitchAccountsSync));
+            card.addView(UiKit.divider(this));
+            String holdUid = snapshot.getAccountSwitchFinalAccountUid();
+            String holdLabel = findDingAccountLabel(snapshot.getAccountSwitchAccounts(), holdUid);
+            card.addView(UiKit.valueRow(this, "常态保持账号(轮完切入)",
+                    "当前：" + (TextUtils.isEmpty(holdLabel) ? "未设置" : holdLabel),
+                    "选择 ›", this::showHoldAccountDialog));
+            card.addView(UiKit.divider(this));
+            String schedule = TextUtils.join(",", snapshot.getAccountSwitchScheduleTimes());
+            card.addView(UiKit.valueRow(this, "切换账号定时执行", "如 0800,2000",
+                    TextUtils.isEmpty(schedule) ? "未设置 ›" : schedule + " ›",
+                    this::editAccountSwitchTimes));
+        }
+        addBasicGroupCard(card);
+    }
+
+    /** 账号与保活组：授权续绑 + 保活 Alipay + 保活检测间隔 + 钉钉↔支付宝账号关联 */
+    private void addBasicAccountGroup() {
+        boolean open = basicGroupOpen("account");
+        DdAccountSwitchConfig.Snapshot snapshot = DdAccountSwitchConfig.readFresh();
+        LinearLayout card = UiKit.card(this);
+        card.addView(UiKit.groupHeader(this, "账号与保活", 4, " 项", open,
+                () -> toggleBasicGroup("account")));
+        if (open) {
+            ModelField<?> rebind = config == null ? null : config.get(DdConfigV2.F_AUTH_REBIND);
+            if (rebind != null) {
+                card.addView(buildFieldRow(rebind));
+                card.addView(UiKit.divider(this));
+            }
+            card.addView(UiKit.switchRow(this, "保活 Alipay", "钉钉运行时唤醒支付宝",
+                    snapshot.isKeepAliveAlipayEnabled(), true, checked ->
+                            updatePublic(latest -> latest.setKeepAliveAlipayEnabled(checked))));
+            card.addView(UiKit.divider(this));
+            card.addView(UiKit.inputRow(this, "保活检测间隔(分钟)", "定时检查支付宝是否存活",
+                    String.valueOf(snapshot.getKeepAliveIntervalMinutes()), "15", true, true,
+                    text -> updatePublic(latest -> latest.setKeepAliveIntervalMinutes(parseInt(text)))));
+            card.addView(UiKit.divider(this));
+            List<DdAccountSwitchConfig.Account> dingAccounts = loadDingTalkAccounts(snapshot);
+            if (dingAccounts.isEmpty()) {
+                TextView empty = new TextView(this);
+                empty.setText("钉钉账号 ↔ 实名支付宝账号关联：暂无钉钉账号，宿主同步账号后会出现在这里。");
+                empty.setTextColor(UiKit.TEXT_SECONDARY);
+                empty.setTextSize(13);
+                empty.setPadding(UiKit.dp(this, 16), UiKit.dp(this, 14),
+                        UiKit.dp(this, 16), UiKit.dp(this, 14));
+                card.addView(empty);
+            } else {
+                Map<String, String> mapping = snapshot.getDingTalkAlipayUidMap();
+                boolean first = true;
+                for (DdAccountSwitchConfig.Account account : dingAccounts) {
+                    if (!first) {
+                        card.addView(UiKit.divider(this));
+                    }
+                    first = false;
+                    String mapped = mapping == null ? null : mapping.get(account.getUid());
+                    card.addView(UiKit.valueRow(this, "关联 " + dingTalkAccountLabel(account),
+                            "钉钉 UID " + account.getUid(),
+                            TextUtils.isEmpty(mapped) ? "未关联 ›" : mapped + " ›",
+                            () -> showAlipayMappingDialog(account)));
+                }
+            }
+        }
+        addBasicGroupCard(card);
     }
 
     private void updatePublic(Consumer<DdAccountSwitchConfig.Snapshot> mutator) {
@@ -1770,7 +1837,7 @@ public class NativeDdConfigActivity extends BaseActivity {
             }
             updatePublic(latest -> latest.setAccountSwitchScheduleTimes(
                     DdAccountSwitchConfig.normalizeScheduleTimes(parsed)));
-            renderPublicSettings();
+            renderBasicSettings();
         });
     }
 
@@ -1819,7 +1886,7 @@ public class NativeDdConfigActivity extends BaseActivity {
                 .setView(scrollView)
                 .setPositiveButton("确定", (d, w) -> {
                     updatePublic(latest -> latest.setAccountSwitchAccounts(accounts));
-                    renderPublicSettings();
+                    renderBasicSettings();
                 })
                 .setNegativeButton("取消", null)
                 .create();
@@ -1929,7 +1996,7 @@ public class NativeDdConfigActivity extends BaseActivity {
                 .setPositiveButton("确定", (dialog, which) -> {
                     String uid = selected[0] == 0 ? "" : accounts.get(selected[0] - 1).getUid();
                     updatePublic(latest -> latest.setAccountSwitchFinalAccountUid(uid));
-                    renderPublicSettings();
+                    renderBasicSettings();
                 })
                 .setNegativeButton("取消", null)
                 .show();
@@ -1995,7 +2062,7 @@ public class NativeDdConfigActivity extends BaseActivity {
             }
             latest.setDingTalkAlipayUidMap(next);
         });
-        renderPublicSettings();
+        renderBasicSettings();
     }
 
     private List<DdAccountSwitchConfig.Account> loadDingTalkAccounts(

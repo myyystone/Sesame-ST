@@ -505,7 +505,70 @@ public class DdConfigV2 {
         }
         ensureGlobalRoleGroups();
         normalizeMuteQuitFollowOnce();
+        // v21174 P5-2：基础统一归全局（一次性迁移）
+        unifyBasicFollowOnce();
     }
+
+    /**
+     * v21174 P5-2 一次性迁移：基础字段统一归全局，账号不再单独设置基础项。
+     * 只按 20 个基础字段白名单清理独立标记，绝不碰其它模块（提醒/互贴/核贴/群块/角色组）的标记。
+     * 迁移前先备份钉钉配置；全部账号处理成功才写标记，失败下次启动重试。
+     */
+    private static void unifyBasicFollowOnce() {
+        try {
+            if (DdGlobalConfig.isBasicUnified()) {
+                return;
+            }
+            List<String> codes = java.util.Arrays.asList(BASIC_UNIFIED_FIELDS);
+            Map<String, DdConfigV2> profiles = listProfiles();
+            try {
+                DdConfigBackup.backupGlobal();
+            } catch (Throwable ignored) {
+            }
+            boolean ok = true;
+            for (Map.Entry<String, DdConfigV2> entry : profiles.entrySet()) {
+                String uid = entry.getKey();
+                if (uid == null || uid.trim().isEmpty()) {
+                    continue;
+                }
+                try {
+                    DdConfigBackup.backupAccount(uid);
+                } catch (Throwable ignored) {
+                }
+                if (!DdGlobalConfig.setInheritFollow(uid, codes)) {
+                    ok = false;
+                }
+            }
+            if (ok) {
+                DdGlobalConfig.markBasicUnified();
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** v21174 P5-2：基础 20 个标量字段（原基础 22 项去抓包/运行日志） */
+    private static final String[] BASIC_UNIFIED_FIELDS = {
+            F_ENABLED,
+            F_INTERVAL,
+            F_EXEC_AT_TIMES,
+            F_GROUP_INTERVAL,
+            F_RETRY,
+            F_PER_USER_LIMIT,
+            F_DAILY_MSG_LIMIT,
+            F_DAILY_USER_LIMIT,
+            F_EMOTION_ANY_DAY,
+            F_EMOTION_PER_MINUTE,
+            F_EMOTION_GAP_MS,
+            F_EMOTION_CONFIRM_MS,
+            F_RECONCILE_GAP,
+            F_MAX_SCAN,
+            F_HISTORY_TIMEOUT,
+            F_WATER_RANK_REFRESH,
+            F_WATER_CONTINUE_OVER200,
+            F_MESSAGE_KEEP_DAYS,
+            F_LOG_KEEP_DAYS,
+            F_AUTH_REBIND
+    };
 
     /**
      * v21139 一次性归一：muteGroups/quitGroups 去掉强独后，首升级迁移可能把空名单账号也标成独立；

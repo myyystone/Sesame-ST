@@ -204,6 +204,47 @@ public class FileUtil {
     }
     
     /**
+     * v21173 P5-1：强制为指定账号滚动备份一份当前 config_v2.json（不受“当天已备份”限制）。
+     * 用于清空黑名单前留底：复用现有 A→B→C 滚动槽位，不新增备份文件类型。
+     *
+     * @return true=备份文件写入成功
+     */
+    public static boolean forceBackupConfigV2Rolling(String userId) {
+        if (StringUtil.isEmpty(userId)) {
+            return false;
+        }
+        try {
+            BACKUP_MAX_COUNT = getBackupMaxCountFromConfig();
+            File originalFile = getConfigV2File(userId);
+            if (!originalFile.exists()) {
+                return false;
+            }
+            File targetFile = findNextBackupFileForUser(userId);
+            boolean copied = false;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                try {
+                    Files.copy(originalFile.toPath(), targetFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                    copied = targetFile.exists() && targetFile.length() > 0;
+                } catch (Throwable ignored) {
+                    copied = false;
+                }
+            }
+            if (!copied) {
+                String json = readFromFile(originalFile);
+                if (StringUtil.isEmpty(json) || !write2File(json, targetFile)) {
+                    return false;
+                }
+            }
+            Log.system("FileUtil", "留底备份🔄配置覆盖滚动" + BACKUP_MAX_COUNT + "次循环#用户:" + displayName(userId) + "#备份文件:" + getBackupDirectoryFile().getPath() + "/" + targetFile.getName());
+            return targetFile.exists();
+        } catch (Throwable t) {
+            Log.printStackTrace(FileUtil.class.getSimpleName(), t);
+            Log.error("留底备份失败|用户: " + userId + "|原因: " + t.getMessage());
+            return false;
+        }
+    }
+
+    /**
      * 查找最新的备份文件
      * @param userId 用户ID
      * @return 最新的备份文件

@@ -81,6 +81,8 @@ public class NativeModelConfigActivity extends BaseActivity {
     public static final String EXTRA_USER_NAME = "userName";
     public static final String EXTRA_GLOBAL = "global";
     public static final String EXTRA_MODEL = "modelCode";
+    /** v21169 P4：备份与恢复页入口复用——"export"/"import" 时配置加载完成后自动弹出对应文件窗；不带此参数走原逻辑 */
+    public static final String EXTRA_AUTO_ACTION = "sesame.autoAction";
 
     private static final int LEVEL_MODELS = 0;
     private static final int LEVEL_FIELDS = 1;
@@ -92,6 +94,7 @@ public class NativeModelConfigActivity extends BaseActivity {
     private static final int MENU_EXPORT_CONFIG = 1;
     private static final int MENU_IMPORT_CONFIG = 2;
     private static final int MENU_DELETE_CONFIG = 3;
+    private static final int MENU_RESTORE_LATEST_CONFIG = 4;
     private static final int REQUEST_EXPORT_CONFIG = 2001;
     private static final int REQUEST_IMPORT_CONFIG = 2002;
 
@@ -100,6 +103,8 @@ public class NativeModelConfigActivity extends BaseActivity {
     private boolean globalEdit;
     private boolean ready;
     private boolean dirty;
+    /** v21166 P1-4：导出时是否剔除黑名单类字段（在导出确认框里选定，落盘前生效） */
+    private boolean exportStripBlacklist;
     private final Object friendScopeOwner = new Object();
     private Set<String> accountFriendIds;
     private String accountFriendIdsUid;
@@ -361,6 +366,13 @@ public class NativeModelConfigActivity extends BaseActivity {
                 openModel(modelCode);
             } else {
                 renderModels();
+                // v21169 P4：备份页「导出配置/导入配置」入口，复用本页已闭环的 SAF 文件窗
+                String autoAction = getIntent().getStringExtra(EXTRA_AUTO_ACTION);
+                if ("export".equals(autoAction)) {
+                    startExportConfig();
+                } else if ("import".equals(autoAction)) {
+                    startImportConfig();
+                }
             }
         });
     }
@@ -3609,6 +3621,7 @@ public class NativeModelConfigActivity extends BaseActivity {
         menu.add(Menu.NONE, MENU_EXPORT_CONFIG, 0, "导出配置");
         menu.add(Menu.NONE, MENU_IMPORT_CONFIG, 1, "导入配置");
         menu.add(Menu.NONE, MENU_DELETE_CONFIG, 2, "删除配置");
+        menu.add(Menu.NONE, MENU_RESTORE_LATEST_CONFIG, 3, "恢复最近备份");
         return super.onCreateOptionsMenu(menu);
     }
 
@@ -3631,7 +3644,48 @@ public class NativeModelConfigActivity extends BaseActivity {
             confirmDeleteConfig();
             return true;
         }
+        if (id == MENU_RESTORE_LATEST_CONFIG) {
+            confirmRestoreLatestConfig();
+            return true;
+        }
         return super.onOptionsItemSelected(item);
+    }
+
+    /** v21171：账号维度恢复最近滚动备份（原设置页备份①区挪入，打开哪个账号就恢复哪个） */
+    private void confirmRestoreLatestConfig() {
+        if (!ready) {
+            ToastUtil.show(this, "正在加载配置，请稍候");
+            return;
+        }
+        if (TextUtils.isEmpty(userId)) {
+            ToastUtil.show(this, "全局页没有账号滚动备份，请进入具体账号");
+            return;
+        }
+        java.io.File backup = FileUtil.findLatestBackupFile(userId);
+        if (backup == null || !backup.exists()) {
+            ToastUtil.show(this, "该账号暂无滚动备份");
+            return;
+        }
+        String time = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US)
+                .format(new java.util.Date(backup.lastModified()));
+        new AlertDialog.Builder(this)
+                .setTitle("恢复最近备份")
+                .setMessage("账号：" + userName + "\n最新滚动备份：" + time + "\n（" + backup.getName() + "）\n\n确认后将先强制留底当前配置，再用该备份覆盖恢复。")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("确认恢复", (d, w) -> {
+                    if (dirty) {
+                        saveIfDirty();
+                    }
+                    cancelPendingSave();
+                    if (!ConfigV2.restoreLatestBackup(userId)) {
+                        ToastUtil.show(this, "恢复失败，配置未变动");
+                        return;
+                    }
+                    broadcastRestart();
+                    ToastUtil.show(this, "恢复成功（已先强制留底）");
+                    recreate();
+                })
+                .show();
     }
 
     @Override
@@ -3659,10 +3713,32 @@ public class NativeModelConfigActivity extends BaseActivity {
         if (dirty) {
             saveIfDirty();
         }
+        // v21166 P1-4：导出前先问要不要剔除黑名单（分享给他人建议剔除，自己备份保留）
+        new AlertDialog.Builder(this)
+                .setTitle("导出配置")
+                .setMessage("黑名单是本账号跑任务失败攒下的经验记录（被拉黑的任务会跳过不跑）。\n自己换机/备份请保留；分享给他人建议剔除，避免别人的新账号被你账号的历史经验误跳任务。")
+                .setPositiveButton("保留黑名单", (dialog, which) -> launchExportPicker(false))
+                .setNegativeButton("剔除黑名单", (dialog, which) -> launchExportPicker(true))
+                .setNeutralButton("取消", null)
+                .show();
+    }
+
+    /** v21166 P1-4：带着「是否剔除黑名单」打开系统文件保存窗口，默认文件名加“-无黑名单”后缀便于区分 */
+    private void launchExportPicker(boolean stripBlacklist) {
+        exportStripBlacklist = stripBlacklist;
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("application/json");
-        intent.putExtra(Intent.EXTRA_TITLE, configExportName());
+        String name = configExportName();
+        if (stripBlacklist) {
+            int dot = name.lastIndexOf('.');
+            if (dot > 0) {
+                name = name.substring(0, dot) + "-无黑名单" + name.substring(dot);
+            } else {
+                name = name + "-无黑名单";
+            }
+        }
+        intent.putExtra(Intent.EXTRA_TITLE, name);
         try {
             startActivityForResult(intent, REQUEST_EXPORT_CONFIG);
         } catch (Throwable t) {
@@ -3718,6 +3794,13 @@ public class NativeModelConfigActivity extends BaseActivity {
                 ToastUtil.show(this, "没有可导出的配置");
                 return;
             }
+            // v21166 P1-4：用户在确认框选了「剔除黑名单」时，落盘前移除对应字段
+            if (exportStripBlacklist) {
+                String stripped = stripBlacklistFromConfig(content);
+                if (stripped != null) {
+                    content = stripped;
+                }
+            }
             try (OutputStream os = getContentResolver().openOutputStream(uri)) {
                 if (os == null) {
                     ToastUtil.show(this, "导出失败：无法打开目标文件");
@@ -3731,6 +3814,91 @@ public class NativeModelConfigActivity extends BaseActivity {
             Log.printStackTrace(t);
             ToastUtil.show(this, "导出失败");
         }
+    }
+
+    /**
+     * v21166 P1-4：从导出的配置 JSON 里剔除黑名单类字段。
+     * 识别规则：遍历全部模块的字段注册表，字段中文名含「黑名单」即视为黑名单字段（代码里的字段 code
+     * 没有统一后缀——TaskList/BlackList/DisallowList 混杂，按中文名筛最稳）。
+     * config_v2 实际结构是三层：modelFieldsMap → 模块 code → 字段 code → {value, default}，
+     * 所以要在 modelFieldsMap 里面逐模块删；顶层再兜底扫一遍（防其他结构）。
+     * 返回 null 表示解析失败，调用方应回退为原样导出（保底不丢配置）。
+     */
+    private String stripBlacklistFromConfig(String content) {
+        try {
+            JSONObject object = new JSONObject(content);
+            Set<String> blacklistCodes = blacklistFieldCodes();
+            int removed = 0;
+            // 主结构：modelFieldsMap → 模块 code → 字段 code
+            JSONObject modelFieldsMap = object.optJSONObject("modelFieldsMap");
+            if (modelFieldsMap != null) {
+                java.util.Iterator<String> models = modelFieldsMap.keys();
+                while (models.hasNext()) {
+                    JSONObject fields = modelFieldsMap.optJSONObject(models.next());
+                    if (fields == null) {
+                        continue;
+                    }
+                    java.util.Iterator<String> keys = fields.keys();
+                    while (keys.hasNext()) {
+                        if (blacklistCodes.contains(keys.next())) {
+                            keys.remove();
+                            removed++;
+                        }
+                    }
+                }
+            }
+            // 兜底：顶层直接是字段 code 的其他结构
+            java.util.Iterator<String> topKeys = object.keys();
+            while (topKeys.hasNext()) {
+                if (blacklistCodes.contains(topKeys.next())) {
+                    topKeys.remove();
+                    removed++;
+                }
+            }
+            Log.other("P1-4 导出剔除黑名单字段数：" + removed);
+            return object.toString();
+        } catch (Throwable t) {
+            Log.printStackTrace(t);
+            ToastUtil.show(this, "黑名单剔除失败，本次按原样导出");
+            return null;
+        }
+    }
+
+    /**
+     * v21166 P1-4：收集导出时要剔除的「账号经验/私有数据」字段 code 集合。
+     * 用户拍板口径（方案A：只剔列表类经验，开关和手动配置一律保留）：
+     * ① 显示名含「黑名单」或「黑白名单」的**列表类**字段（SelectModelField）——含新版保护地「黑白名单列表」，
+     *    它不叫黑名单，只按黑名单单字筛会漏；
+     *    「自动/推荐黑名单」类开关是 BooleanModelField，属于使用偏好，一律保留不剔；
+     * ② 例外放回：请走小摊黑名单（sendBackShopBlackList）是手动挑的好友清单，导出保留；
+     * ③ 好友模块 4 个名单全部剔除：白名单 whiteList、待删除名单 pendingList、
+     *    单向好友 singleDeletedList、删除开关 deleteSingle（用户明确要求全剔；这 4 个 code 全项目仅 FriendModel 有，无重名误删风险）。
+     */
+    private Set<String> blacklistFieldCodes() {
+        Set<String> codes = new LinkedHashSet<>();
+        try {
+            Map<String, ModelConfig> modelConfigMap = ModelTask.getModelConfigMap();
+            if (modelConfigMap != null) {
+                for (ModelConfig modelConfig : modelConfigMap.values()) {
+                    for (ModelField<?> field : modelConfig.getFields().values()) {
+                        String name = field.getName();
+                        if (!TextUtils.isEmpty(name)
+                                && (name.contains("黑名单") || name.contains("黑白名单"))
+                                && field instanceof io.github.stone.sesame.data.modelFieldExt.SelectModelField) {
+                            codes.add(field.getCode());
+                        }
+                    }
+                }
+            }
+            codes.remove("sendBackShopBlackList");
+            codes.add("whiteList");
+            codes.add("pendingList");
+            codes.add("singleDeletedList");
+            codes.add("deleteSingle");
+        } catch (Throwable t) {
+            Log.printStackTrace(t);
+        }
+        return codes;
     }
 
     private void importConfigFromUri(Uri uri) {

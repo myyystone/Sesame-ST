@@ -28,6 +28,17 @@ public class DdWater {
 
     private static boolean writerStarted;
 
+    /** 要情日志开关（v21174 P5-2：全局一份，默认开；只挡写文件，不影响任务） */
+    private static volatile boolean enabled = true;
+
+    public static void setEnabled(boolean value) {
+        enabled = value;
+    }
+
+    public static boolean isEnabled() {
+        return enabled;
+    }
+
     private DdWater() {
     }
 
@@ -77,6 +88,9 @@ public class DdWater {
      * runtimeDetail 参数保留兼容旧调用，不再镜像写入 runtime。
      */
     public static void log(String action, String detail, String runtimeDetail) {
+        if (!enabled) {
+            return;
+        }
         // 只写 water 要情；不写入 record，也不镜像到 runtime
         String text = detail == null ? "" : detail;
         String actionText = action == null ? "" : action;

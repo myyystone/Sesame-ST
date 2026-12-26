@@ -263,6 +263,45 @@ public final class DdGlobalConfig {
         }
     }
 
+    private static final String BASIC_UNIFIED_KEY = "basicUnified";
+
+    /** v21174 P5-2 一次性迁移标记：基础字段已统一归全局（账号不再单独设置基础项）。 */
+    public static synchronized boolean isBasicUnified() {
+        return readRoot().optBoolean(BASIC_UNIFIED_KEY, false);
+    }
+
+    public static synchronized void markBasicUnified() {
+        try {
+            JSONObject root = readRoot();
+            root.put("version", VERSION);
+            root.put(BASIC_UNIFIED_KEY, true);
+            writeRoot(root);
+        } catch (Throwable t) {
+            Log.printStackTrace(TAG + "#保存 basicUnified 失败", t);
+        }
+    }
+
+    /**
+     * 把指定字段恢复为跟随全局：只从 fields 独立列表移除给定 code，
+     * 其它模块字段、群块跟随与角色组标记一律保持原样。
+     */
+    public static synchronized boolean setInheritFollow(String uid, java.util.Collection<String> codes) {
+        if (uid == null || uid.trim().isEmpty() || codes == null || codes.isEmpty()) {
+            return true;
+        }
+        try {
+            InheritState state = readInherit(uid);
+            boolean changed = state.fields.removeAll(new LinkedHashSet<>(codes));
+            if (!changed) {
+                return true;
+            }
+            return writeInherit(uid, state);
+        } catch (Throwable t) {
+            Log.printStackTrace(TAG + "#清理基础独立标记失败", t);
+            return false;
+        }
+    }
+
     public static synchronized boolean isRoleGroupsSeeded() {
         return readRoot().optBoolean(ROLE_GROUPS_SEEDED_KEY, false);
     }

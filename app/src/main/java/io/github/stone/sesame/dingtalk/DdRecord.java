@@ -23,6 +23,17 @@ public class DdRecord {
 
     private static File stateFile;
 
+    /** 过程记录日志开关（v21174 P5-2：全局一份，默认开；只挡写文字日志，不影响状态/统计方法） */
+    private static volatile boolean enabled = true;
+
+    public static void setEnabled(boolean value) {
+        enabled = value;
+    }
+
+    public static boolean isEnabled() {
+        return enabled;
+    }
+
     /** 状态文件所属账号: 优先 userId, 其次 uid */
     private static String stateAccount = "";
 
@@ -159,6 +170,9 @@ public class DdRecord {
      * runtimeDetail 参数保留兼容旧调用，不再镜像写入 runtime。
      */
     public static void record(String action, String detail, String runtimeDetail) {
+        if (!enabled) {
+            return;
+        }
         String text = detail == null ? "" : detail;
         String time = new SimpleDateFormat("HH:mm:ss.SSS", Locale.getDefault()).format(new Date());
         String actionText = action == null ? "" : action;

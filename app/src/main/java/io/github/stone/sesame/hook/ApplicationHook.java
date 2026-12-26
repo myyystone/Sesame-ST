@@ -89,6 +89,7 @@ import io.github.stone.sesame.util.FileUtil;
 import io.github.stone.sesame.util.FeatureFlagStore;
 import io.github.stone.sesame.model.task.antGame.MiniGameVendorReporter;
 import io.github.stone.sesame.util.Log;
+import io.github.stone.sesame.util.NetworkUtil;
 
 import io.github.stone.sesame.util.NotificationUtil;
 import io.github.stone.sesame.util.PermissionUtil;
@@ -263,6 +264,99 @@ public class ApplicationHook implements IXposedHookLoadPackage, IXposedHookZygot
 
     private static PowerManager.WakeLock wakeLock;
 
+    // ========== v21167 P2-1：WiFi 锁（只在任务执行窗口持有，空闲自动释放） ==========
+    private static android.net.wifi.WifiManager.WifiLock wifiLock;
+    private static boolean wifiLockWarned = false;
+    /** WiFi 锁空闲释放倒计时：每轮任务/闹钟唤醒都会刷新；15 分钟无活动自动释放，让 WiFi 回省电 */
+    private static final long WIFI_LOCK_HOLD_MS = 15 * 60_000L;
+    /** v21167 P2-2：断网恢复时亮屏与等待网络就绪的时长 */
+    private static final long NETWORK_RECOVER_WAIT_MS = 30_000L;
+    private static final Runnable WIFI_LOCK_RELEASE = ApplicationHook::releaseWifiLock;
+
+    /** v21167 P2：给 NetworkUtil 等工具类提供全局上下文 */
+    public static Context getContext() {
+        return context;
+    }
+
+    /**
+     * v21167 P2-1：申请 WiFi 锁并刷新释放倒计时。
+     * 只在执行窗口持有：每次调用把「15 分钟后自动释放」重新排期，
+     * 任务连续进行时锁一直在，空闲 15 分钟自动放——不需要判断任务是否存活。
+     * 开关 net_keepWifiOnWake 关闭时完全不动，行为与旧版一致。
+     */
+    private static synchronized void keepWifiForRound() {
+        try {
+            if (!Boolean.TRUE.equals(SettingsStore.getNetKeepWifiOnWake().getValue())) {
+                return;
+            }
+            if (mainHandler != null) {
+                mainHandler.removeCallbacks(WIFI_LOCK_RELEASE);
+                mainHandler.postDelayed(WIFI_LOCK_RELEASE, WIFI_LOCK_HOLD_MS);
+            }
+            if (wifiLock != null && wifiLock.isHeld()) {
+                return;
+            }
+            Context ctx = context != null ? context : service;
+            if (ctx == null) {
+                return;
+            }
+            android.net.wifi.WifiManager wm =
+                    (android.net.wifi.WifiManager) ctx.getSystemService(Context.WIFI_SERVICE);
+            if (wm == null) {
+                return;
+            }
+            // WIFI_MODE_FULL 即可：不强制 HIGH_PERF，半夜跑几分钟没必要拉满功耗
+            wifiLock = wm.createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL, "Sesame-ST:WifiKeepAlive");
+            wifiLock.setReferenceCounted(false);
+            wifiLock.acquire();
+            wifiLockWarned = false;
+            Log.record("WiFi锁#已申请，" + (WIFI_LOCK_HOLD_MS / 60_000L) + " 分钟无活动自动释放");
+        } catch (Throwable t) {
+            if (!wifiLockWarned) {
+                wifiLockWarned = true;
+                Log.record("WiFi锁申请失败#" + t.getClass().getSimpleName() + ":" + t.getMessage());
+            }
+        }
+    }
+
+    /** v21167 P2-1：释放 WiFi 锁并撤销释放倒计时；幂等可重复调用 */
+    private static synchronized void releaseWifiLock() {
+        try {
+            if (mainHandler != null) {
+                mainHandler.removeCallbacks(WIFI_LOCK_RELEASE);
+            }
+            if (wifiLock != null) {
+                if (wifiLock.isHeld()) {
+                    wifiLock.release();
+                    Log.record("WiFi锁#已释放");
+                }
+                wifiLock = null;
+            }
+        } catch (Throwable t) {
+            Log.printStackTrace(TAG, t);
+        }
+    }
+
+    /**
+     * v21167 P2-2：探活失败时的断网恢复——亮屏打断深度休眠 + 主动拉网 + 最多等 30 秒。
+     * 开关 net_wakeScreenOnNetworkFail 关闭时直接返回，行为与旧版完全一致（原来就直接 reLogin）。
+     * 只插入恢复环节，不改 reLogin 主流程；恢复成不成都由调用方继续原逻辑。
+     */
+    private static void handleNetworkRecover() {
+        try {
+            if (!Boolean.TRUE.equals(SettingsStore.getNetWakeScreenOnNetworkFail().getValue())) {
+                return;
+            }
+            Log.record("断网恢复#探活失败，尝试亮屏+拉网抢救");
+            NetworkUtil.wakeNetwork();
+            NetworkUtil.wakeScreen(NETWORK_RECOVER_WAIT_MS);
+            boolean ready = NetworkUtil.awaitNetworkReady(NETWORK_RECOVER_WAIT_MS);
+            Log.record("断网恢复#等待结束，网络" + (ready ? "已就绪" : "仍未就绪（照常走原流程）"));
+        } catch (Throwable t) {
+            Log.printStackTrace(TAG, t);
+        }
+    }
+
     private static PendingIntent alarm0Pi;
 
     private static XC_MethodHook.Unhook rpcRequestUnhook;
@@ -346,13 +440,18 @@ public class ApplicationHook implements IXposedHookLoadPackage, IXposedHookZygot
                     try {
                         new Handler(Looper.getMainLooper()).postDelayed(() -> {
                             try {
-                                MtopTraceHook.schedule(classLoader, new Handler(Looper.getMainLooper()));
+                                // v21174 P5-2：trace 独立开关，关=不挂观察点
+                                if (io.github.stone.sesame.util.CaptureSwitch.isTraceEnabled()) {
+                                    MtopTraceHook.schedule(classLoader, new Handler(Looper.getMainLooper()));
+                                }
                             } catch (Throwable ignored) {
                             }
                         }, 1000L);
                         new Handler(Looper.getMainLooper()).postDelayed(() -> {
                             try {
-                                HttpTraceHook.schedule(classLoader, new Handler(Looper.getMainLooper()));
+                                if (io.github.stone.sesame.util.CaptureSwitch.isTraceEnabled()) {
+                                    HttpTraceHook.schedule(classLoader, new Handler(Looper.getMainLooper()));
+                                }
                             } catch (Throwable ignored) {
                             }
                         }, 2000L);
@@ -527,6 +626,8 @@ public class ApplicationHook implements IXposedHookLoadPackage, IXposedHookZygot
                                 Log.i("开始执行");
                                 // 每轮信息日志空行分隔(扩展功能按钮的森林日志输出保持不变)
                                 Log.infoNewLine();
+                                // v21167 P2-1：每轮任务开始保 WiFi（开关关时无操作）
+                                keepWifiForRound();
                                 try {
                                     int checkInterval = SettingsStore.getCheckInterval().getValue();
                                     if (lastExecTime + 2000 > System.currentTimeMillis()) {
@@ -535,6 +636,8 @@ public class ApplicationHook implements IXposedHookLoadPackage, IXposedHookZygot
                                         return;
                                     }
                                     updateDay();
+                                    // v21170 P4-3：每日云端自动上传（开关关时零执行；独立线程，不影响主任务）
+                                    io.github.stone.sesame.util.WebDavClient.autoUploadIfNeeded();
                                     String targetUid = getUserId();
                                     String currentUid = UserIdMap.getCurrentUid();
                                     if (targetUid == null || currentUid == null) {
@@ -567,6 +670,8 @@ public class ApplicationHook implements IXposedHookLoadPackage, IXposedHookZygot
                                                 Thread.sleep(waitTime);
                                             }
                                             Log.i("执行失败：检查超时");
+                                            // v21167 P2-2：先尝试断网恢复（开关关时无操作），再走原流程
+                                            handleNetworkRecover();
                                             reLogin();
                                             return;
                                         }
@@ -574,10 +679,12 @@ public class ApplicationHook implements IXposedHookLoadPackage, IXposedHookZygot
                                     } catch (InterruptedException | ExecutionException |
                                              TimeoutException e) {
                                         Log.i("执行失败：检查中断");
+                                        handleNetworkRecover();
                                         reLogin();
                                         return;
                                     } catch (Exception e) {
                                         Log.i("执行失败：检查异常");
+                                        handleNetworkRecover();
                                         reLogin();
                                         Log.printStackTrace(TAG, e);
                                         return;
@@ -979,7 +1086,7 @@ public class ApplicationHook implements IXposedHookLoadPackage, IXposedHookZygot
                     }
                 }
                 setWakenAtTimeAlarm();
-                if (SettingsStore.getNewRpc().getValue() && SettingsStore.getDebugMode().getValue()) {
+                if (SettingsStore.getNewRpc().getValue() && io.github.stone.sesame.util.CaptureSwitch.isMiniProgramEnabled()) {
                     try {
                         rpcRequestUnhook = XposedHelpers.findAndHookMethod("com.alibaba.ariver.commonability.network.rpc.RpcBridgeExtension", classLoader, "rpc", String.class, boolean.class, boolean.class, String.class, classLoader.loadClass(ClassUtil.JSON_OBJECT_NAME), String.class, classLoader.loadClass(ClassUtil.JSON_OBJECT_NAME), boolean.class, boolean.class, int.class, boolean.class, String.class, classLoader.loadClass("com.alibaba.ariver.app.api.App"), classLoader.loadClass("com.alibaba.ariver.app.api.Page"), classLoader.loadClass("com.alibaba.ariver.engine.api.bridge.model.ApiContext"), classLoader.loadClass("com.alibaba.ariver.engine.api.bridge.extension" + ".BridgeCallback"), new XC_MethodHook() {
 
@@ -1001,9 +1108,9 @@ public class ApplicationHook implements IXposedHookLoadPackage, IXposedHookZygot
                                 Object object = param.args[15];
                                 Object[] recordArray = rpcHookMap.remove(object);
                                 if (recordArray != null) {
-                                    Log.debug("记录\n时间: " + recordArray[0] + "\n方法: " + recordArray[1] + "\n参数: " + recordArray[2] + "\n数据: " + recordArray[3] + "\n");
+                                    Log.mini("记录\n时间: " + recordArray[0] + "\n方法: " + recordArray[1] + "\n参数: " + recordArray[2] + "\n数据: " + recordArray[3] + "\n");
                                 } else {
-                                    Log.debug("删除记录ID: " + object.hashCode());
+                                    Log.mini("删除记录ID: " + object.hashCode());
                                 }
                             }
 
@@ -1133,7 +1240,64 @@ public class ApplicationHook implements IXposedHookLoadPackage, IXposedHookZygot
         ModelTask.stopAllTask();
     }
 
+    /**
+     * v21173 P5-1：黑名单周期重置（仅宿主主进程，updateDay 每轮开头/init 末尾调用）。
+     * - 开关关：存在排期则清掉（写 0/0），不执行；
+     * - 未排期或周期天数改了：重新排期 now+N 天的 00:00，不立即清；
+     * - 到期：清空所有账号黑名单，全部成功才排下一次，失败保留到期时间下轮重试。
+     */
+    private static void resetBlacklistsIfDue() {
+        try {
+            if (!SettingsStore.readGovernanceBlacklistResetEnabledFresh()) {
+                if (SettingsStore.readBlacklistResetNextAt() != 0L || SettingsStore.readBlacklistResetDaysState() != 0) {
+                    SettingsStore.clearBlacklistResetState();
+                    Log.record(TAG + ", 黑名单周期重置：已关闭，清除排期");
+                }
+                return;
+            }
+            int days = SettingsStore.readGovernanceBlacklistResetDaysFresh();
+            long nextAt = SettingsStore.readBlacklistResetNextAt();
+            int stateDays = SettingsStore.readBlacklistResetDaysState();
+            long now = System.currentTimeMillis();
+            if (nextAt <= 0L || (stateDays > 0 && stateDays != days)) {
+                long scheduled = calcNextBlacklistResetTime(now, days);
+                SettingsStore.writeBlacklistResetState(scheduled, days);
+                Log.record(TAG + ", 黑名单周期重置：已排期每" + days + "天，下次 "
+                        + new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(new java.util.Date(scheduled)));
+                return;
+            }
+            if (now < nextAt) {
+                return;
+            }
+            ConfigV2.BlacklistClearResult result = ConfigV2.clearAllBlacklists();
+            if (result.allSucceeded) {
+                long scheduled = calcNextBlacklistResetTime(now, days);
+                SettingsStore.writeBlacklistResetState(scheduled, days);
+                Log.record(TAG + ", 黑名单周期重置：到期清空完成，账号" + result.accountsChanged + "个，清空"
+                        + result.clearedItems + "项，下次 "
+                        + new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(new java.util.Date(scheduled)));
+            } else {
+                Log.record(TAG + ", 黑名单周期重置：到期清空部分失败（留底" + result.backupFailed + " 写入"
+                        + result.writeFailed + " 解析" + result.parseFailed + "），保留到期时间下轮重试");
+            }
+        } catch (Throwable t) {
+            Log.printStackTrace(TAG, t);
+        }
+    }
+
+    private static long calcNextBlacklistResetTime(long baseMillis, int days) {
+        Calendar next = Calendar.getInstance();
+        next.setTimeInMillis(baseMillis);
+        next.add(Calendar.DAY_OF_MONTH, days);
+        next.set(Calendar.HOUR_OF_DAY, 0);
+        next.set(Calendar.MINUTE, 0);
+        next.set(Calendar.SECOND, 0);
+        next.set(Calendar.MILLISECOND, 0);
+        return next.getTimeInMillis();
+    }
+
     public static void updateDay() {
+        resetBlacklistsIfDue();
         Calendar nowCalendar = Calendar.getInstance();
         try {
             int nowYear = nowCalendar.get(Calendar.YEAR);
@@ -1594,6 +1758,8 @@ public class ApplicationHook implements IXposedHookLoadPackage, IXposedHookZygot
                         BroadcastReceiver.PendingResult r2 = goAsync();
                         new Thread(() -> {
                             try {
+                                // v21167 P2-1：闹钟唤醒即保 WiFi（闹钟只叫醒 CPU，射频可能还在睡）
+                                keepWifiForRound();
                                 initHandler(false);
                             } catch (Throwable th) {
                                 Log.printStackTrace(TAG, th);
@@ -2166,8 +2332,8 @@ public class ApplicationHook implements IXposedHookLoadPackage, IXposedHookZygot
 
     /**
      * 进程 attach / init 后立即尝试安装一次；开关尚未打开时前 60 秒每 5 秒复查，
-     * 之后每 15 秒低频复查直到打开并安装完成，支持运行期间热开启 debugMode 无需强杀重启。
-     * 未开启 debugMode 时不会安装 hook，避免启动卡死闪退。
+     * 之后每 15 秒低频复查直到打开并安装完成，支持运行期间热开启「小程序/小游戏抓包」开关无需强杀重启。
+     * 未开启该开关时不会安装 hook，避免启动卡死闪退。
      */
     private void scheduleMiniHookInstall() {
         if (miniHookInstallScheduled) {
@@ -2205,10 +2371,10 @@ public class ApplicationHook implements IXposedHookLoadPackage, IXposedHookZygot
                 return false;
             }
             hookMiniProgramNetwork();
-            Log.debug("小程序抓包进程启动[" + processName + "]");
+            Log.mini("小程序抓包进程启动[" + processName + "]");
             return true;
         } catch (Throwable t) {
-            Log.debug("小程序抓包进程[" + processName + "]启动失败: " + t.getMessage());
+            Log.mini("小程序抓包进程[" + processName + "]启动失败: " + t.getMessage());
             return false;
         }
     }
@@ -2272,14 +2438,14 @@ public class ApplicationHook implements IXposedHookLoadPackage, IXposedHookZygot
                     sb.append(" arg[").append(i).append("]=")
                             .append(args[i] == null ? "null" : args[i].getClass().getName());
                 }
-                Log.debug(sb.toString());
+                Log.mini(sb.toString());
             }
             return;
         }
         String url = args[0].toString();
         // 诊断：记录所有到达 onHandleResponse 的 URL，便于判断游戏流量是否走该 hook 以及是否被黑名单过滤
         if (!isGameApi(url)) {
-            Log.debug("小程序onHandleResponse过滤URL: " + url + " 进程=" + processName);
+            Log.mini("小程序onHandleResponse过滤URL: " + url + " 进程=" + processName);
             return;
         }
         ensureAsyncRequestHook(thisObject != null ? thisObject.getClass().getClassLoader() : classLoader);
@@ -2310,13 +2476,13 @@ public class ApplicationHook implements IXposedHookLoadPackage, IXposedHookZygot
                 for (int i = 10; i < Math.min(frames.length, 42); i++) {
                     st.append(" <- ").append(frames[i].getClassName()).append(".").append(frames[i].getMethodName());
                 }
-                Log.debug(st.toString());
+                Log.mini(st.toString());
             }
             time = String.valueOf(System.currentTimeMillis());
             methodLine = "MINI ? " + url;
             params = "";
         }
-        Log.debug("记录\n时间: " + time + "\n方法: " + methodLine + "\n参数: " + params + "\n数据: " + body + "\n");
+        Log.mini("记录\n时间: " + time + "\n方法: " + methodLine + "\n参数: " + params + "\n数据: " + body + "\n");
     }
 
     /**
@@ -2355,7 +2521,7 @@ public class ApplicationHook implements IXposedHookLoadPackage, IXposedHookZygot
             }
         });
         if (miniDebugEnabled()) {
-            Log.debug("小程序抓包hook已安装: AsyncRequestHandler.processAsyncRequest 进程=" + processName);
+            Log.mini("小程序抓包hook已安装: AsyncRequestHandler.processAsyncRequest 进程=" + processName);
         }
     }
     /** 从 processAsyncRequest 的模型参数中提取游戏请求（先找完整 paramsJson，再按 url/body 拼装） */
@@ -2686,22 +2852,9 @@ public class ApplicationHook implements IXposedHookLoadPackage, IXposedHookZygot
     /** 单个 URL 最多暂存的请求数，防止长连接/轮询导致队列无限增长 */
     private static final int MAX_PENDING_PER_URL = 8;
 
-    /** 小程序网络记录开关：统一由基础配置 debugMode 控制 */
+    /** 小程序/小游戏抓包独立开关（v21174 P5-2）：所有进程统一直读 settings.json，与抓包日志互不牵连 */
     private boolean miniDebugEnabled() {
-        // 小程序子进程（:nebula/:tinyapp）拿不到模块配置：CaptureSwitch 直接读 settings.json，
-        // 避免 SettingsStore 静态字段被默认值初始化后误判为 false。
-        if (processName != null && !ClassUtil.PACKAGE_NAME.equals(processName)) {
-            return io.github.stone.sesame.util.CaptureSwitch.isEnabled();
-        }
-        try {
-            io.github.stone.sesame.data.modelFieldExt.BooleanModelField debugMode =
-                    SettingsStore.getDebugMode();
-            if (debugMode != null) {
-                return debugMode.getValue();
-            }
-        } catch (Throwable ignored) {
-        }
-        return io.github.stone.sesame.util.CaptureSwitch.isEnabled();
+        return io.github.stone.sesame.util.CaptureSwitch.isMiniProgramEnabled();
     }
 
     private void installDeferredNetworkHook() {
@@ -2758,7 +2911,7 @@ public class ApplicationHook implements IXposedHookLoadPackage, IXposedHookZygot
             }
         } catch (Throwable t) {
             if (miniDebugEnabled()) {
-                Log.debug("小程序抓包hook安装失败: " + name + " " + t.getMessage());
+                Log.mini("小程序抓包hook安装失败: " + name + " " + t.getMessage());
             }
         }
     }

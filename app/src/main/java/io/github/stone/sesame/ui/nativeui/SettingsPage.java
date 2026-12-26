@@ -40,6 +40,7 @@ import io.github.stone.sesame.util.FileUtil;
 import io.github.stone.sesame.util.Log;
 import io.github.stone.sesame.util.NicknameStore;
 import io.github.stone.sesame.util.ToastUtil;
+import io.github.stone.sesame.util.UpdateChecker;
 import io.github.stone.sesame.util.idMap.AnimalIdMap;
 import io.github.stone.sesame.util.idMap.AntDodoTaskListMap;
 import io.github.stone.sesame.util.idMap.AntFarmChickenChefTaskListMap;
@@ -146,13 +147,15 @@ public class SettingsPage extends LinearLayout {
         super.onDetachedFromWindow();
     }
 
-    /** 方案 B（v21156）：-1=设置首页（6 个入口+实时摘要）；0..5=对应二级页 */
+    /** 方案 B（v21156）：-1=设置首页（入口+实时摘要）；0..7=对应二级页。v21165 P0 骨架：6→8 入口 */
     private int currentGroup = -1;
     private static final String[] GROUP_TITLES = {
-            "自动切号", "登录保护与保活", "运行调度", "查询工具", "AI 答题", "关于软件"};
-    private static final String[] GROUP_ICONS = {"⏱️", "🛡️", "🗓️", "🧰", "🧠", "⚙️"};
+            "自动切号", "登录保护与保活", "运行调度", "查询工具", "AI 答题",
+            "备份与恢复", "定时任务", "关于软件"};
+    private static final String[] GROUP_ICONS = {"⏱️", "🛡️", "🗓️", "🧰", "🧠", "💾", "⏰", "⚙️"};
     private static final int[] GROUP_ICON_BG = {
-            0xFFF2F4F7, 0xFFF2F4F7, 0xFFF2F4F7, 0xFFF2F4F7, 0xFFF2F4F7, 0xFFF2F4F7};
+            0xFFF2F4F7, 0xFFF2F4F7, 0xFFF2F4F7, 0xFFF2F4F7, 0xFFF2F4F7,
+            0xFFEBF7EF, 0xFFEBF7EF, 0xFFF2F4F7};
     /** 首页入口摘要的刷新动作（与字段行一样定时对齐） */
     private final java.util.List<Runnable> summaryRefreshers = new java.util.ArrayList<>();
 
@@ -197,12 +200,44 @@ public class SettingsPage extends LinearLayout {
             {"rpcRequestTaskList", "RPC可选任务列表", ""},
     };
 
+    /** v21167 P2 网络健壮性（运行调度页「网络与唤醒」卡） */
+    private static final String[][] UPDATE_AUTO = {
+            {"update_autoCheck", "自动检查更新", "每天首次启动静默检查 ST/GR/Love 三个项目，有新版在关于入口提示；默认关"},
+    };
+
+    /** v21168 P3：项目与更新卡三行「最新」文本引用，检测回调刷新用 */
+    private final TextView[] updateLatestViews = new TextView[UpdateChecker.COUNT];
+
+    private static final String[][] NET_WAKE = {
+            {"net_keepWifiOnWake", "定时唤醒时保持 WiFi", "跑任务窗口内保持 WiFi 连接，空闲 15 分钟自动释放"},
+            {"net_wakeScreenOnNetworkFail", "网络失败时点亮屏幕", "断网时亮屏 30 秒并尝试重连，45 秒内不重复；默认关"},
+    };
+
+    /** v21173 P5-1 功能治理：黑名单周期重置（+ 立即清空按钮） */
+    private static final String[][] GOVERNANCE = {
+            {"governance_blacklistResetEnabled", "黑名单周期重置", "每隔 N 天清空各账号的任务黑名单（19 个列表），默认关"},
+            {"governance_blacklistResetDays", "清理周期(天)", "1~30 天，到期后在下一次支付宝跑起来时清理"},
+    };
+
     private static final String[][] LOG_AND_TOAST = {
             {"logAutoScrollSeconds", "记录刷新滚动间隔(秒)", "0 表示不滚动"},
             {"backupLogDays", "保留日志天数", ""},
-            {"backupConfigDays", "配置备份保存数", ""},
             {"showToast", "气泡提示", ""},
             {"toastOffsetY", "气泡纵向偏移", ""},
+    };
+
+    /** v21169 P4：备份与恢复页②区（全局策略，独立成区；自运行调度页移入） */
+    private static final String[][] BACKUP_POLICY = {
+            {"backupConfigDays", "配置备份保存数", "每账号每天自动备份一次，超出替换最旧"},
+    };
+
+    /** v21170 P4-3：云端备份⑤区通用行（凭据三行手写，见 pageBackup c5） */
+    private static final String[][] WEBDAV_POLICY = {
+            {"webdav_dir", "云端目录", ""},
+            {"webdav_device", "设备名", "多设备区分用"},
+            {"webdav_keepCount", "保留份数", "超出自动删最旧"},
+            {"webdav_autoEnabled", "每日自动上传", ""},
+            {"webdav_autoTime", "每日上传时间点", ""},
     };
 
     private static final String[][] TOOL_ITEMS = {
@@ -237,7 +272,8 @@ public class SettingsPage extends LinearLayout {
             "accountSwitchIntervalMinutes", "accountSwitchRoundIntervalMinutes",
             "keepAliveIntervalMinutes", "checkInterval", "waitWhenException",
             "logAutoScrollSeconds", "backupLogDays", "backupConfigDays",
-            "toastOffsetY", "maxGameTaskSubmitPerDay"));
+            "toastOffsetY", "maxGameTaskSubmitPerDay", "webdav_keepCount",
+            "governance_blacklistResetDays"));
 
 
     public SettingsPage(Activity host) {
@@ -487,9 +523,16 @@ public class SettingsPage extends LinearLayout {
                             + " · 令牌" + (TextUtils.isEmpty(token) ? "未设置" : "已设置");
                 }
                 case 5:
+                    return "整包备份恢复 · 统计导入导出 · 云端 WebDAV · 滚动备份";
+                case 6:
+                    return "待建设 · P6 批次填充（账号 × 模块 × 时间点，跑完自动切回）";
+                case 7: {
+                    String updates = UpdateChecker.updatesSummary();
                     return "版本 " + aboutVersionText()
                             + " · 隐藏图标 " + (isIconHidden() ? "开" : "关")
-                            + " · 始终中文 " + (isChineseForced() ? "开" : "关");
+                            + " · 始终中文 " + (isChineseForced() ? "开" : "关")
+                            + (updates.isEmpty() ? "" : " · " + updates);
+                }
                 default:
                     return "";
             }
@@ -521,9 +564,16 @@ public class SettingsPage extends LinearLayout {
             case 4:
                 content.addView(pageAi());
                 break;
+            case 5:
+                content.addView(pageBackup());
+                break;
+            case 6:
+                content.addView(pageTaskSchedule());
+                break;
             default:
                 content.addView(aboutHeaderCard());
-                content.addView(aboutLinksCard());
+                content.addView(projectUpdateCard());
+                content.addView(aboutDocsCard());
                 content.addView(pageOther());
                 break;
         }
@@ -639,15 +689,75 @@ public class SettingsPage extends LinearLayout {
         card.addView(actionRow("导出异常日志", () -> exportLogFile(FileUtil.getErrorLogFile())));
         card.addView(UiKit.divider(host));
         card.addView(actionRow("导出运行日志", () -> exportLogFile(FileUtil.getRuntimeLogFile())));
-        card.addView(UiKit.divider(host));
-        card.addView(actionRow("导出统计", this::exportStatistics));
-        card.addView(UiKit.divider(host));
-        card.addView(actionRow("导入统计", this::importStatistics));
+        // v21169 P4：导出统计/导入统计已移至「备份与恢复」页④区；配置备份保存数移至该页②区
 
         card.addView(UiKit.divider(host));
         card.addView(subTitle("底层设置"));
         addRows(card, UNDERLYING, false);
-        return card;
+
+        // v21167 P2：「网络与唤醒」区两个开关落地（替换 P0 占位行）
+        LinearLayout netCard = newCard();
+        netCard.addView(subTitle("网络与唤醒"));
+        addRows(netCard, NET_WAKE, true);
+
+        // v21173 P5-1：「功能治理」区落地（替换 P0 占位行）
+        LinearLayout govCard = newCard();
+        govCard.addView(subTitle("功能治理"));
+        addRows(govCard, GOVERNANCE, true);
+        govCard.addView(UiKit.divider(host));
+        govCard.addView(actionRow("立即清空黑名单", "清空所有账号 19 个任务黑名单列表，清前自动留底，不影响周期", this::confirmClearBlacklistNow));
+
+        LinearLayout wrap = new LinearLayout(host);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.addView(card);
+        wrap.addView(netCard);
+        wrap.addView(govCard);
+        return wrap;
+    }
+
+    /** v21173 P5-1：立即清空所有账号黑名单（手工触发，不受周期开关影响，不改排期状态） */
+    private void confirmClearBlacklistNow() {
+        new android.app.AlertDialog.Builder(host)
+                .setTitle("立即清空黑名单")
+                .setMessage("将清空所有账号的 19 个任务黑名单列表。\n\n清空前会自动留底备份，需要时可在账号配置菜单用「恢复最近备份」找回；\n手动好友名单、各种开关不受影响。\n\n确定现在清空？")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("确定清空", (d, w) -> {
+                    ToastUtil.show(host, "正在清空…");
+                    new Thread(() -> {
+                        final io.github.stone.sesame.data.ConfigV2.BlacklistClearResult result;
+                        try {
+                            result = io.github.stone.sesame.data.ConfigV2.clearAllBlacklists();
+                        } catch (Throwable t) {
+                            Log.printStackTrace(t);
+                            host.runOnUiThread(() -> ToastUtil.show(host, "清空失败"));
+                            return;
+                        }
+                        host.runOnUiThread(() -> {
+                            if (result.accountsChanged == 0 && result.allSucceeded) {
+                                ToastUtil.show(host, "没有需要清空的黑名单");
+                                return;
+                            }
+                            String msg;
+                            if (result.accountsChanged == 0) {
+                                msg = "清空失败";
+                            } else {
+                                msg = "已清空 " + result.accountsChanged + " 个账号共 " + result.clearedItems + " 项黑名单（已留底备份）";
+                            }
+                            if (!result.allSucceeded) {
+                                msg += "；部分失败：留底" + result.backupFailed + " 写入" + result.writeFailed + " 解析" + result.parseFailed;
+                            }
+                            ToastUtil.show(host, msg);
+                            if (result.accountsChanged > 0) {
+                                try {
+                                    // 通知宿主重新加载配置（与配置导入同一路径；支付宝未运行时无副作用）
+                                    host.sendBroadcast(new Intent("com.eg.android.AlipayGphone.sesame.restart"));
+                                } catch (Throwable ignored) {
+                                }
+                            }
+                        });
+                    }, "blacklist-clear").start();
+                })
+                .show();
     }
 
     private View pageTools() {
@@ -804,14 +914,516 @@ public class SettingsPage extends LinearLayout {
     private View pageOther() {
         LinearLayout card = newCard();
 
+        // v21166 P1：系统与权限区三个入口落地（替换 P0 占位行）
+        card.addView(subTitle("系统与权限"));
+        card.addView(linkRow("系统通知", "跳转到系统里 ST 的通知设置",
+                () -> openNotificationSettings(host.getPackageName())));
+        card.addView(UiKit.divider(host));
+        card.addView(linkRow("常驻通知", "跳转到支付宝的通知设置（秒杀铃声/震动）",
+                () -> openNotificationSettings(io.github.stone.sesame.util.ClassUtil.PACKAGE_NAME)));
+        card.addView(UiKit.divider(host));
+        card.addView(filePermRow());
+        card.addView(UiKit.divider(host));
         card.addView(UiKit.switchRow(host, "隐藏图标", "隐藏桌面图标", isIconHidden(),
                 checked -> setIconHidden(checked), 26, 46));
         card.addView(UiKit.divider(host));
         card.addView(UiKit.switchRow(host, "始终中文", "忽略系统语言，始终使用中文", isChineseForced(),
                 checked -> setForceChinese(checked), 26, 46));
+        return card;
+    }
+
+    /** v21166 P1：系统与权限区（及其他页面）通用的可点击行：标题 + 说明 + 右侧箭头 */
+    private View linkRow(String title, String desc, final Runnable onClick) {
+        LinearLayout row = UiKit.row(host);
+        row.addView(UiKit.titleBlock(host, title, desc), new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView chevron = new TextView(host);
+        chevron.setText("›");
+        chevron.setTextSize(16);
+        chevron.setTextColor(0xFFC8C9CC);
+        row.addView(chevron);
+        row.setOnClickListener(v -> onClick.run());
+        return row;
+    }
+
+    /**
+     * v21166 P1-1 / P1-2：跳转到指定应用（ST 自己 / 支付宝）的系统通知设置页。
+     * API 26+ 用官方通知设置页；老系统或跳转失败时退回该应用的「应用详情」页。
+     */
+    private void openNotificationSettings(String packageName) {
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 26) {
+                Intent intent = new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+                intent.putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName);
+                host.startActivity(intent);
+                return;
+            }
+            openAppDetails(packageName);
+        } catch (Throwable t) {
+            Log.printStackTrace(t);
+            try {
+                openAppDetails(packageName);
+            } catch (Throwable t2) {
+                ToastUtil.show(host, "打不开通知设置（应用未安装？）");
+            }
+        }
+    }
+
+    /** v21166 P1：跳转到指定应用的「应用详情」系统页（通知设置的兜底落点） */
+    private void openAppDetails(String packageName) {
+        Intent intent = new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+        intent.setData(android.net.Uri.parse("package:" + packageName));
+        host.startActivity(intent);
+    }
+
+    /**
+     * v21166 P1-3：文件权限行——右侧实时显示「所有文件访问」授权状态（随页面刷新自动更新）；
+     * 未授权时点击跳申请页，已授权时点击给出提示。
+     */
+    private View filePermRow() {
+        LinearLayout row = UiKit.row(host);
+        row.addView(UiKit.titleBlock(host, "文件权限", "所有文件访问的授权状态与申请"), new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        final TextView state = new TextView(host);
+        state.setTextSize(12.5f);
+        state.setSingleLine(true);
+        row.addView(state);
+        final Runnable refresh = () -> {
+            boolean granted = io.github.stone.sesame.util.PermissionUtil.checkFilePermissions(host);
+            String text = granted ? "已授权 ✓" : "未授权";
+            if (!text.contentEquals(state.getText())) {
+                state.setText(text);
+            }
+            state.setTextColor(granted ? 0xFF157A47 : 0xFFB05A17);
+        };
+        refresh.run();
+        summaryRefreshers.add(refresh);
+        row.setOnClickListener(v -> {
+            if (io.github.stone.sesame.util.PermissionUtil.checkFilePermissions(host)) {
+                ToastUtil.show(host, "已授权，无需操作");
+            } else {
+                requestFilePermissions();
+            }
+        });
+        return row;
+    }
+
+    /**
+     * v21166 P1-3：跳系统「所有文件访问」申请页；个别 ROM 拦截单应用页时退回全局管理页。
+     * 与首页横幅用的是同一套目标页，行为保持一致。
+     */
+    private void requestFilePermissions() {
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                Intent appIntent = new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
+                appIntent.setData(android.net.Uri.parse("package:" + host.getPackageName()));
+                host.startActivity(appIntent);
+            } else {
+                ToastUtil.show(host, "当前系统按旧存储权限运行，请去系统设置手动开启");
+            }
+        } catch (Throwable t) {
+            Log.printStackTrace(t);
+            try {
+                host.startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+            } catch (Throwable t2) {
+                ToastUtil.show(host, "打不开权限设置页");
+            }
+        }
+    }
+
+    /** v21168 P3：项目与更新卡——ST/GR/Love 三行在线检测 + 自动检查开关 + 更新记录 */
+    private View projectUpdateCard() {
+        LinearLayout card = newCard();
+        card.addView(subTitle("项目与更新"));
+        for (int p = 0; p < UpdateChecker.COUNT; p++) {
+            if (p > 0) {
+                card.addView(UiKit.divider(host));
+            }
+            card.addView(projectUpdateRow(p));
+        }
+        card.addView(UiKit.divider(host));
+        card.addView(actionRow("检测更新", this::startUpdateCheck));
+        addRows(card, UPDATE_AUTO, false);
         card.addView(UiKit.divider(host));
         card.addView(actionRow("更新记录", this::openUpdateLog));
+        // 进入关于页：先渲染上次缓存，再后台重新检测三个项目并刷新
+        renderUpdateStates();
+        startUpdateCheck();
         return card;
+    }
+
+    /** 三项目行：左项目名+当前/基线，右最新版+状态；点击打开发布页（失败时点击重试） */
+    private View projectUpdateRow(final int p) {
+        LinearLayout row = UiKit.row(host);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+
+        LinearLayout left = new LinearLayout(host);
+        left.setOrientation(LinearLayout.VERTICAL);
+        TextView name = new TextView(host);
+        name.setText(UpdateChecker.projectName(p));
+        name.setTextSize(14.5f);
+        name.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        name.setTextColor(UiKit.TEXT_PRIMARY);
+        left.addView(name);
+        TextView base = new TextView(host);
+        base.setText(p == UpdateChecker.ST
+                ? "当前 " + aboutVersionText()
+                : "移植基线 " + UpdateChecker.baseline(p));
+        base.setTextSize(11.5f);
+        base.setTextColor(UiKit.TEXT_SECONDARY);
+        left.addView(base);
+        row.addView(left, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView latest = new TextView(host);
+        latest.setTextSize(12f);
+        latest.setSingleLine(true);
+        updateLatestViews[p] = latest;
+        row.addView(latest);
+
+        TextView arrow = new TextView(host);
+        arrow.setText(" ›");
+        arrow.setTextSize(14f);
+        arrow.setTextColor(0xFFB4BAC6);
+        row.addView(arrow);
+
+        row.setOnClickListener(v -> {
+            if (UpdateChecker.getResult(p).error) {
+                startUpdateCheck();
+            } else {
+                openUrl(UpdateChecker.releasesPage(p));
+            }
+        });
+        return row;
+    }
+
+    /** 刷新三行「最新」状态文本（主线程调用） */
+    private void renderUpdateStates() {
+        for (int p = 0; p < UpdateChecker.COUNT; p++) {
+            TextView tv = updateLatestViews[p];
+            if (tv == null) {
+                continue;
+            }
+            if (UpdateChecker.isChecking()) {
+                tv.setText("检测中…");
+                tv.setTextColor(UiKit.TEXT_SECONDARY);
+                continue;
+            }
+            UpdateChecker.Result r = UpdateChecker.getResult(p);
+            if (r.error) {
+                tv.setText("检测失败 · 点按重试");
+                tv.setTextColor(0xFFD97706);
+            } else if (TextUtils.isEmpty(r.latest)) {
+                tv.setText("点按检测新版本");
+                tv.setTextColor(UiKit.TEXT_SECONDARY);
+            } else if (r.hasUpdate) {
+                tv.setText("最新 " + r.latest + " · 有新版");
+                tv.setTextColor(0xFFD93025);
+                tv.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            } else {
+                tv.setText("最新 " + r.latest + " · 已是最新");
+                tv.setTextColor(0xFF188038);
+            }
+        }
+    }
+
+    private void startUpdateCheck() {
+        renderUpdateStates();
+        UpdateChecker.checkAll(currentVersionCode(), () ->
+                host.runOnUiThread(this::renderUpdateStates));
+    }
+
+    private int currentVersionCode() {
+        try {
+            return host.getPackageManager().getPackageInfo(host.getPackageName(), 0).versionCode;
+        } catch (Throwable t) {
+            return -1;
+        }
+    }
+
+    /** v21171 修订：①整包备份 ②云端备份 ③统计导入导出 ④自动滚动备份（最后，用户指定顺序）。
+     *  原「账号配置」区撤销：导出/导入配置本就在配置页三点菜单，「恢复最近备份」也已挪入该菜单。 */
+    private View pageBackup() {
+        LinearLayout wrap = new LinearLayout(host);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+
+        // ① 整包备份
+        LinearLayout c3 = newCard();
+        c3.addView(subTitle("整包备份"));
+        c3.addView(actionRow("立即整包备份", "所有账号的设置和统计，打包存到 Download/Sesame-ST/full_backup", this::doFullBackup));
+        c3.addView(UiKit.divider(host));
+        c3.addView(actionRow("整包恢复", "从备份包还原，恢复前自动留底，还原后需重启支付宝", this::chooseFullRestorePackage));
+        wrap.addView(c3);
+
+        // ② 云端备份（v21170 P4-3）
+        LinearLayout c5 = newCard();
+        c5.addView(subTitle("云端备份（WebDAV）"));
+        c5.addView(authRow("服务器地址", "默认坚果云", 0));
+        c5.addView(UiKit.divider(host));
+        c5.addView(authRow("账号", "坚果云邮箱", 1));
+        c5.addView(UiKit.divider(host));
+        c5.addView(authRow("应用密码", "只存本机，不进备份包", 2));
+        addRows(c5, WEBDAV_POLICY, true);
+        c5.addView(actionRow("测试连接", "", this::testCloud));
+        c5.addView(UiKit.divider(host));
+        c5.addView(actionRow("立即上传", "打一份最新整包，传到云端", this::doCloudUpload));
+        c5.addView(UiKit.divider(host));
+        c5.addView(actionRow("云端恢复", "下载本机或其他设备的备份来还原", this::cloudRestore));
+        wrap.addView(c5);
+
+        // ③ 统计导入导出
+        LinearLayout c4 = newCard();
+        c4.addView(subTitle("统计导入导出"));
+        c4.addView(actionRow("导出统计", "选账号导出，存到 Download/Sesame-ST", this::exportStatistics));
+        c4.addView(UiKit.divider(host));
+        c4.addView(actionRow("导入统计", "按账号对应还原，ID 一致才导入", this::importStatistics));
+        wrap.addView(c4);
+
+        // ④ 自动滚动备份（全局，置最后——v21171 用户要求）
+        LinearLayout c2 = newCard();
+        c2.addView(subTitle("自动滚动备份"));
+        addRows(c2, BACKUP_POLICY, true);
+        wrap.addView(c2);
+
+        return wrap;
+    }
+
+    // ---------------- ⑤ 云端备份 ----------------
+
+    private String authRowValue(int kind) {
+        if (kind == 0) {
+            return io.github.stone.sesame.util.WebDavClient.getServer().replace("https://", "");
+        }
+        if (kind == 1) {
+            String a = io.github.stone.sesame.util.WebDavClient.getAccount();
+            return a.isEmpty() ? "未设置" : a;
+        }
+        return io.github.stone.sesame.util.WebDavClient.getPassword().isEmpty()
+                ? "未设置" : "已设置";
+    }
+
+    private View authRow(String title, String desc, final int kind) {
+        final TextView[] tvRef = new TextView[1];
+        return UiKit.valueRow(host, title, desc, authRowValue(kind),
+                () -> editAuthField(kind, tvRef), tv -> tvRef[0] = tv);
+    }
+
+    /** 凭据编辑弹窗：服务器/账号文本；密码默认星号、勾选可切换显示（12-25 用户要求可显示或隐藏） */
+    private void editAuthField(final int kind, final TextView[] tvRef) {
+        String title = kind == 0 ? "服务器地址" : kind == 1 ? "账号（坚果云邮箱）" : "应用密码";
+        LinearLayout box = new LinearLayout(host);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int pad = UiKit.dp(host, 18);
+        box.setPadding(pad, UiKit.dp(host, 6), pad, 0);
+        final android.widget.EditText input = new android.widget.EditText(host);
+        if (kind == 0) {
+            input.setText(io.github.stone.sesame.util.WebDavClient.getServer());
+        } else if (kind == 1) {
+            input.setText(io.github.stone.sesame.util.WebDavClient.getAccount());
+        } else {
+            input.setText(io.github.stone.sesame.util.WebDavClient.getPassword());
+            input.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                    | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        }
+        box.addView(input, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        if (kind == 2) {
+            android.widget.CheckBox show = new android.widget.CheckBox(host);
+            show.setText("显示密码");
+            show.setTextSize(13f);
+            show.setOnCheckedChangeListener((b, checked) -> {
+                input.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                        | (checked ? android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                        : android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD));
+                input.setSelection(input.getText().length());
+            });
+            box.addView(show);
+            TextView tip = new TextView(host);
+            tip.setText("填坚果云「第三方应用密码」，不是登录密码。");
+            tip.setTextSize(12f);
+            tip.setTextColor(UiKit.TEXT_SECONDARY);
+            box.addView(tip);
+        }
+        new android.app.AlertDialog.Builder(host)
+                .setTitle(title)
+                .setView(box)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("保存", (d, w) -> {
+                    try {
+                        String v = input.getText().toString();
+                        if (kind == 0) {
+                            io.github.stone.sesame.util.WebDavClient.saveAuth(v, null, null);
+                        } else if (kind == 1) {
+                            io.github.stone.sesame.util.WebDavClient.saveAuth(null, v, null);
+                        } else {
+                            io.github.stone.sesame.util.WebDavClient.saveAuth(null, null, v);
+                        }
+                        if (tvRef[0] != null) {
+                            tvRef[0].setText(authRowValue(kind));
+                        }
+                        ToastUtil.show(host, "已保存");
+                    } catch (Exception e) {
+                        ToastUtil.show(host, "保存失败：" + e.getMessage());
+                    }
+                })
+                .show();
+    }
+
+    private void cloudFail(String title, Exception e) {
+        host.runOnUiThread(() -> new android.app.AlertDialog.Builder(host)
+                .setTitle(title).setMessage(e.getMessage() == null ? "未知错误" : e.getMessage())
+                .setPositiveButton("好", null).show());
+    }
+
+    private void testCloud() {
+        if (!io.github.stone.sesame.util.WebDavClient.isConfigured()) {
+            ToastUtil.show(host, "请先填写账号与应用密码");
+            return;
+        }
+        ToastUtil.show(host, "正在测试连接…");
+        new Thread(() -> {
+            try {
+                final String msg = io.github.stone.sesame.util.WebDavClient
+                        .testConnection(SettingsStore.getWebdavDir().getValue());
+                host.runOnUiThread(() -> new android.app.AlertDialog.Builder(host)
+                        .setTitle("连接成功 ✅").setMessage(msg).setPositiveButton("好", null).show());
+            } catch (Exception e) {
+                cloudFail("连接失败", e);
+            }
+        }, "webdav-test").start();
+    }
+
+    private void doCloudUpload() {
+        if (!io.github.stone.sesame.util.WebDavClient.isConfigured()) {
+            ToastUtil.show(host, "请先填写账号与应用密码");
+            return;
+        }
+        ToastUtil.show(host, "正在打整包并上传…");
+        new Thread(() -> {
+            try {
+                java.io.File zip = io.github.stone.sesame.util.FullBackupUtil.createFullBackup("");
+                final String msg = io.github.stone.sesame.util.WebDavClient.upload(
+                        SettingsStore.getWebdavDir().getValue(),
+                        SettingsStore.getWebdavDevice().getValue(), zip,
+                        SettingsStore.getWebdavKeepCount().getValue());
+                host.runOnUiThread(() -> new android.app.AlertDialog.Builder(host)
+                        .setTitle("上传成功 ✅").setMessage(msg).setPositiveButton("好", null).show());
+            } catch (Exception e) {
+                cloudFail("上传失败", e);
+            }
+        }, "webdav-upload").start();
+    }
+
+    private void cloudRestore() {
+        if (!io.github.stone.sesame.util.WebDavClient.isConfigured()) {
+            ToastUtil.show(host, "请先填写账号与应用密码");
+            return;
+        }
+        ToastUtil.show(host, "正在读取云端列表…");
+        new Thread(() -> {
+            try {
+                final String dir = SettingsStore.getWebdavDir().getValue();
+                final java.util.List<String> names = new java.util.ArrayList<>();
+                for (String n : io.github.stone.sesame.util.WebDavClient.listNames(dir)) {
+                    if (n.endsWith(".zip")) {
+                        names.add(n);
+                    }
+                }
+                names.sort(java.util.Collections.reverseOrder());
+                host.runOnUiThread(() -> {
+                    if (names.isEmpty()) {
+                        ToastUtil.show(host, "云端目录暂无备份包");
+                        return;
+                    }
+                    final String[] items = names.toArray(new String[0]);
+                    new android.app.AlertDialog.Builder(host)
+                            .setTitle("云端恢复 · 选择备份包")
+                            .setItems(items, (d, w) -> confirmCloudDownload(dir, items[w]))
+                            .setNegativeButton("取消", null).show();
+                });
+            } catch (Exception e) {
+                cloudFail("读取云端列表失败", e);
+            }
+        }, "webdav-list").start();
+    }
+
+    private void confirmCloudDownload(final String dir, final String name) {
+        String device = SettingsStore.getWebdavDevice().getValue();
+        final boolean mine = name.startsWith("SesameST_" + device + "_");
+        String msg = (mine ? "" : "这不是本设备的备份，还原会覆盖本机设置。\n\n")
+                + "将下载并还原：\n" + name
+                + "\n\n先自动留底，完成后需重启支付宝。";
+        new android.app.AlertDialog.Builder(host)
+                .setTitle(mine ? "确认云端恢复" : "这是其他设备的备份")
+                .setMessage(msg)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("开始恢复", (d, w) -> {
+                    ToastUtil.show(host, "正在下载…");
+                    new Thread(() -> {
+                        try {
+                            final java.io.File f = io.github.stone.sesame.util.WebDavClient.download(dir, name);
+                            host.runOnUiThread(() -> confirmFullRestore(f));
+                        } catch (Exception e) {
+                            cloudFail("下载失败", e);
+                        }
+                    }, "webdav-dl").start();
+                })
+                .show();
+    }
+
+    /** 小字说明行 */
+    private TextView hintText(String text) {
+        TextView tv = new TextView(host);
+        tv.setText(text);
+        tv.setTextSize(12f);
+        tv.setTextColor(UiKit.TEXT_SECONDARY);
+        tv.setPadding(UiKit.dp(host, 14), UiKit.dp(host, 4), UiKit.dp(host, 14), UiKit.dp(host, 12));
+        return tv;
+    }
+
+    /** 带描述的动作行 */
+    private View actionRow(String title, String desc, final Runnable onClick) {
+        LinearLayout row = UiKit.row(host);
+        row.addView(UiKit.titleBlock(host, title, desc), new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView arrow = new TextView(host);
+        arrow.setText("›");
+        arrow.setTextSize(16);
+        arrow.setTextColor(0xFFC8C9CC);
+        row.addView(arrow);
+        row.setOnClickListener(v -> onClick.run());
+        return row;
+    }
+
+    /** v21165 P0 骨架：定时任务空壳页（FP6-1 待填充） */
+    private View pageTaskSchedule() {
+        LinearLayout card = newCard();
+
+        TextView intro = new TextView(host);
+        intro.setText("每个账号可加多条计划：时间点（可多个）+ 勾选要跑的模块；到点自动切号 → 只跑选中模块 → 跑完切回原账号。与「自动切号」正常轮换互不影响。");
+        intro.setTextSize(12.5f);
+        intro.setTextColor(UiKit.TEXT_SECONDARY);
+        intro.setPadding(UiKit.dp(host, 14), UiKit.dp(host, 12), UiKit.dp(host, 14), UiKit.dp(host, 10));
+        card.addView(intro);
+
+        card.addView(UiKit.divider(host));
+        card.addView(subTitle("账号计划"));
+        card.addView(pendingRow("添加账号计划", "账号 × 模块 × 时间点；互踢与重复触发为重点测试项", "待建设 · P6-1"));
+        return card;
+    }
+
+    /** v21165 P0 骨架占位行：整行不可点，右侧灰色标注后续批次，功能就位后整行替换 */
+    private View pendingRow(String title, String desc, String tag) {
+        LinearLayout row = UiKit.row(host);
+        row.addView(UiKit.titleBlock(host, title, desc), new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView tv = new TextView(host);
+        tv.setText(tag);
+        tv.setTextSize(11f);
+        tv.setTextColor(0xFFB4BAC6);
+        tv.setSingleLine(true);
+        row.addView(tv);
+        return row;
     }
 
     /** 关于软件（v21161）：顶部一行——小头像 + 芝麻粒-ST + 版本号 */
@@ -856,23 +1468,9 @@ public class SettingsPage extends LinearLayout {
         return card;
     }
 
-    /** 关于软件（v21161）：项目链接 3 个按钮 + 文档 4 个按钮，合成一张卡 */
-    private View aboutLinksCard() {
+    /** 关于软件（v21168）：文档按钮独立成卡；原「项目链接」chip 行并入 projectUpdateCard */
+    private View aboutDocsCard() {
         LinearLayout card = newCard();
-
-        LinearLayout linkBlock = new LinearLayout(host);
-        linkBlock.setOrientation(LinearLayout.VERTICAL);
-        linkBlock.setPadding(UiKit.dp(host, 14), UiKit.dp(host, 10), UiKit.dp(host, 14), UiKit.dp(host, 13));
-        linkBlock.addView(blockLabel("项目链接"));
-        linkBlock.addView(chipRow(
-                new String[]{"芝麻粒-ST", "芝麻粒-GR", "LoveKey"},
-                new Runnable[]{
-                        () -> openUrl("https://github.com/myyystone/Sesame-ST"),
-                        () -> openUrl("https://github.com/Dragon813/Sesame-GR"),
-                        () -> openUrl("https://github.com/Loveskyfullmoon/Sesame-Lovesky")
-                }));
-        card.addView(linkBlock);
-        card.addView(UiKit.divider(host));
 
         LinearLayout docBlock = new LinearLayout(host);
         docBlock.setOrientation(LinearLayout.VERTICAL);
@@ -1267,6 +1865,10 @@ public class SettingsPage extends LinearLayout {
     private void setBaseSetting(String code, String value) {
         try {
             SettingsStore.put(code, value);
+            // v21173 P5-1：关闭黑名单周期重置时清掉排期，避免重新打开后沿用旧到期时间立即清空
+            if ("governance_blacklistResetEnabled".equals(code) && !"true".equals(value)) {
+                SettingsStore.clearBlacklistResetState();
+            }
             ModelField<?> f = field(code);
             if (f != null) {
                 f.setConfigValue(value);
@@ -1516,34 +2118,722 @@ public class SettingsPage extends LinearLayout {
         }
     }
 
-    private java.io.File currentStatisticsFile() {
-        String uid = null;
+    // ==================== v21169 P4 备份与恢复 ====================
+
+    private String currentUidSafe() {
         try {
-            uid = UserIdMap.getRealCurrentUid();
+            String uid = UserIdMap.getRealCurrentUid();
+            return uid == null ? "" : uid.trim();
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
+    private String tail(String uid) {
+        if (uid == null || uid.isEmpty()) {
+            return "无";
+        }
+        return uid.length() <= 6 ? uid : uid.substring(uid.length() - 6);
+    }
+
+    private String accountLabel(String uid) {
+        if (uid == null || uid.isEmpty()) {
+            return "全局统计";
+        }
+        // v21171：昵称用模块昵称库（nickname.json），不再用好友表（好友表没有自己的小号，会退化成 uid）
+        String name;
+        try {
+            name = io.github.stone.sesame.util.NicknameStore.get(uid);
+        } catch (Throwable t) {
+            name = uid;
+        }
+        return (TextUtils.isEmpty(name) ? uid : name) + "（ID尾号 " + tail(uid) + "）";
+    }
+
+    private boolean accountExists(String uid) {
+        if (uid == null || uid.isEmpty()) {
+            return false;
+        }
+        if (uid.equals(currentUidSafe())) {
+            return true;
+        }
+        // v21171：本机账号=config 下有该账号目录（统计恢复目标就是写该目录），不再用好友表误判
+        try {
+            return new java.io.File(FileUtil.CONFIG_DIRECTORY_FILE, uid).isDirectory();
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** 有统计文件的本机账号列表（扫 config 账号目录），当前账号排最前 */
+    private java.util.List<String> accountUids() {
+        java.util.List<String> uids = new java.util.ArrayList<>();
+        try {
+            java.io.File[] dirs = FileUtil.CONFIG_DIRECTORY_FILE.listFiles();
+            if (dirs != null) {
+                java.util.Arrays.sort(dirs, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
+                for (java.io.File d : dirs) {
+                    if (d.isDirectory() && d.getName().matches("\\d{10,20}")
+                            && new java.io.File(d, "statistics.json").exists()) {
+                        uids.add(d.getName());
+                    }
+                }
+            }
         } catch (Throwable ignored) {
         }
-        return (uid != null && !uid.trim().isEmpty())
-                ? FileUtil.getStatisticsFile(uid) : FileUtil.getStatisticsFile();
+        String cur = currentUidSafe();
+        if (!cur.isEmpty() && uids.remove(cur)) {
+            uids.add(0, cur);
+        }
+        return uids;
     }
 
+    private String[] accountItems(java.util.List<String> uids) {
+        String cur = currentUidSafe();
+        String[] items = new String[uids.size()];
+        for (int i = 0; i < uids.size(); i++) {
+            String uid = uids.get(i);
+            items[i] = accountLabel(uid) + (uid.equals(cur) ? "（当前账号）" : "");
+        }
+        return items;
+    }
+
+    /** ③区：立即整包备份 */
+    private void doFullBackup() {
+        ToastUtil.show(host, "正在打包…");
+        new Thread(() -> {
+            final java.io.File out = io.github.stone.sesame.util.FullBackupUtil.createFullBackup("");
+            host.runOnUiThread(() -> ToastUtil.show(host, out == null
+                    ? "整包备份失败"
+                    : "备份完成：" + out.getPath() + "（" + (out.length() / 1024) + " KB）"));
+        }, "full-backup").start();
+    }
+
+    /** v21171：整包列表可复选——勾一个恢复，也可勾选删除（留底/下载/备份标类型，避免越积越乱） */
+    private void chooseFullRestorePackage() {
+        final java.io.File[] pkgs = io.github.stone.sesame.util.FullBackupUtil.listBackupPackages();
+        if (pkgs.length == 0) {
+            ToastUtil.show(host, "还没有备份包");
+            return;
+        }
+        String[] items = new String[pkgs.length + 1];
+        items[0] = "全选 / 全不选";
+        for (int i = 0; i < pkgs.length; i++) {
+            String name = pkgs[i].getName();
+            String type = name.startsWith("restore_before") ? "【留底】"
+                    : name.contains("_下载") ? "【下载】" : "【备份】";
+            String time = new java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.US)
+                    .format(new java.util.Date(pkgs[i].lastModified()));
+            items[i + 1] = type + name + "\n" + time + " · " + (pkgs[i].length() / 1024) + " KB";
+        }
+        final boolean[] checked = new boolean[pkgs.length + 1];
+        new android.app.AlertDialog.Builder(host)
+                .setTitle("整包恢复 · 恢复选1个，删除可多选")
+                .setMultiChoiceItems(items, checked, (d, w, isChecked) ->
+                        onSelectAllRow((android.app.AlertDialog) d, checked, w, isChecked))
+                .setNegativeButton("取消", null)
+                .setNeutralButton("删除所选", (d, w) -> {
+                    final boolean[] real = new boolean[pkgs.length];
+                    int count = 0;
+                    for (int i = 0; i < pkgs.length; i++) {
+                        real[i] = checked[i + 1];
+                        if (real[i]) {
+                            count++;
+                        }
+                    }
+                    if (count == 0) {
+                        ToastUtil.show(host, "未勾选任何备份包");
+                        return;
+                    }
+                    confirmDeleteBackupPackages(pkgs, real);
+                })
+                .setPositiveButton("恢复所选", (d, w) -> {
+                    java.io.File chosen = null;
+                    int count = 0;
+                    for (int i = 0; i < pkgs.length; i++) {
+                        if (checked[i + 1]) {
+                            chosen = pkgs[i];
+                            count++;
+                        }
+                    }
+                    if (count != 1) {
+                        ToastUtil.show(host, "恢复请只勾选一个备份包");
+                        return;
+                    }
+                    confirmFullRestore(chosen);
+                })
+                .show();
+    }
+
+    /** 复选弹窗首行"全选 / 全不选"：第0行为全选开关，其余行正常勾选 */
+    private void onSelectAllRow(android.app.AlertDialog d, boolean[] checked, int w, boolean isChecked) {
+        if (w != 0) {
+            checked[w] = isChecked;
+            return;
+        }
+        boolean all = true;
+        for (int i = 1; i < checked.length; i++) {
+            if (!checked[i]) {
+                all = false;
+                break;
+            }
+        }
+        boolean set = !all;
+        android.widget.ListView lv = d.getListView();
+        for (int i = 1; i < checked.length; i++) {
+            checked[i] = set;
+            lv.setItemChecked(i, set);
+        }
+        checked[0] = set;
+        lv.setItemChecked(0, set);
+    }
+
+    private void confirmDeleteBackupPackages(final java.io.File[] pkgs, final boolean[] checked) {
+        int count = 0;
+        for (boolean c : checked) {
+            if (c) {
+                count++;
+            }
+        }
+        new android.app.AlertDialog.Builder(host)
+                .setTitle("删除备份包")
+                .setMessage("将删除 " + count + " 个备份包，删除后不可找回。确定？")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("确认删除", (d, w) -> {
+                    int done = 0;
+                    for (int i = 0; i < pkgs.length; i++) {
+                        if (checked[i] && pkgs[i].delete()) {
+                            done++;
+                        }
+                    }
+                    ToastUtil.show(host, "已删除 " + done + " 个备份包");
+                    if (io.github.stone.sesame.util.FullBackupUtil.listBackupPackages().length > 0) {
+                        chooseFullRestorePackage();
+                    }
+                })
+                .show();
+    }
+
+    private void confirmFullRestore(final java.io.File zip) {
+        new android.app.AlertDialog.Builder(host)
+                .setTitle("确认整包恢复")
+                .setMessage("将使用：\n" + zip.getName() + "\n\n先自动留底，再还原所有账号的设置和统计，完成后需重启支付宝。")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("开始恢复", (d, w) -> {
+                    ToastUtil.show(host, "正在恢复…");
+                    new Thread(() -> {
+                        final boolean ok = io.github.stone.sesame.util.FullBackupUtil.restoreFullBackup(zip);
+                        if (ok) {
+                            try {
+                                SettingsStore.load();
+                            } catch (Throwable ignored) {
+                            }
+                        }
+                        host.runOnUiThread(() -> {
+                            if (!ok) {
+                                ToastUtil.show(host, "整包恢复失败，请检查 full_backup 目录的留底包");
+                                return;
+                            }
+                            refreshValues();
+                            rebootPrompt("整包恢复完成");
+                        });
+                    }, "full-restore").start();
+                })
+                .show();
+    }
+
+    /** 覆盖类操作完成后的重启引导：宿主旧内存不写回，结果才生效 */
+    private void rebootPrompt(String prefix) {
+        new android.app.AlertDialog.Builder(host)
+                .setTitle(prefix)
+                .setMessage("已自动留底。\n\n重启支付宝后生效。")
+                .setNegativeButton("稍后自行重启", (d, w) ->
+                        ToastUtil.show(host, "记得重启支付宝"))
+                .setPositiveButton("立即重启支付宝", (d, w) -> runProcessAction(2))
+                .show();
+    }
+
+    // ---------------- ④ 统计数据 ----------------
+
+    private static final String[] STAT_FIELDS = {"collected", "helped", "watered", "wateredcount", "wateringcount", "robbed"};
+    private static final String[] STAT_SECTIONS = {"year", "month", "day"};
+
+    private java.io.File statsExportDir() {
+        java.io.File dir = new java.io.File(
+                android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)
+                        + java.io.File.separator + FileUtil.CONFIG_DIRECTORY_NAME);
+        if (!dir.exists()) {
+            dir.mkdirs();
+        }
+        return dir;
+    }
+
+    /** 导出统计：复选账号，每账号一份带昵称+ID尾号文件名、含完整 uid 信封的文件 */
     private void exportStatistics() {
+        final java.util.List<String> uids = accountUids();
+        if (uids.isEmpty()) {
+            ToastUtil.show(host, "未检测到账号");
+            return;
+        }
+        String[] items = new String[uids.size() + 1];
+        items[0] = "全选 / 全不选";
+        String[] accItems = accountItems(uids);
+        System.arraycopy(accItems, 0, items, 1, accItems.length);
+        final boolean[] checked = new boolean[uids.size() + 1];
+        String cur = currentUidSafe();
+        for (int i = 0; i < uids.size(); i++) {
+            checked[i + 1] = uids.get(i).equals(cur);
+        }
+        new android.app.AlertDialog.Builder(host)
+                .setTitle("导出统计")
+                .setMultiChoiceItems(items, checked, (d, w, isChecked) ->
+                        onSelectAllRow((android.app.AlertDialog) d, checked, w, isChecked))
+                .setNegativeButton("取消", null)
+                .setPositiveButton("导出所选", (d, w) -> {
+                    int done = 0;
+                    StringBuilder names = new StringBuilder();
+                    for (int i = 0; i < uids.size(); i++) {
+                        if (checked[i + 1] && exportOneStatistics(uids.get(i), names)) {
+                            done++;
+                        }
+                    }
+                    ToastUtil.show(host, done == 0 ? "未导出任何统计（所选账号暂无统计文件或导出失败）"
+                            : "已导出 " + done + " 份到 Download/" + FileUtil.CONFIG_DIRECTORY_NAME + "/\n" + names);
+                })
+                .show();
+    }
+
+    private boolean exportOneStatistics(String uid, StringBuilder names) {
         try {
-            java.io.File out = FileUtil.exportFile(currentStatisticsFile());
-            ToastUtil.show(host, out == null ? "导出失败" : "已导出到: " + out.getPath());
+            java.io.File src = FileUtil.getStatisticsFile(uid);
+            if (src == null || !src.exists()) {
+                return false;
+            }
+            String raw = FileUtil.readFromFile(src);
+            if (raw == null || raw.trim().isEmpty()) {
+                return false;
+            }
+            JSONObject env = new JSONObject();
+            env.put("uid", uid == null ? "" : uid);
+            env.put("name", (uid == null || uid.isEmpty()) ? "全局" : io.github.stone.sesame.util.NicknameStore.get(uid));
+            env.put("exportTime", System.currentTimeMillis());
+            env.put("data", new JSONObject(raw));
+            String ts = new java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(new java.util.Date());
+            String label = (uid == null || uid.isEmpty()) ? "全局" : io.github.stone.sesame.util.NicknameStore.get(uid) + "_" + tail(uid);
+            String fname = "统计_" + label.replaceAll("[\\\\/:*?\"<>|\\s]+", "_") + "_" + ts + ".json";
+            boolean ok = FileUtil.write2File(env.toString(2), new java.io.File(statsExportDir(), fname));
+            if (ok && names != null) {
+                names.append(fname).append("\n");
+            }
+            return ok;
         } catch (Throwable t) {
-            ToastUtil.show(host, "导出失败");
+            Log.printStackTrace(t);
+            return false;
         }
     }
 
+    /** 导入统计：来源二选一 */
     private void importStatistics() {
+        String[] sources = {"① 统计文件（多选，按文件内完整 ID 自动对号）", "② 从整包提取（复选账号，只回统计）"};
+        new android.app.AlertDialog.Builder(host)
+                .setTitle("导入统计 · 选择来源")
+                .setItems(sources, (d, w) -> {
+                    if (w == 0) {
+                        importStatsFromFiles();
+                    } else {
+                        importStatsFromZip();
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    // 批量导入队列：每个文件/条目的三选、确认等弹窗串行处理，全部结束后统一重启引导
+    private final java.util.ArrayDeque<Runnable> statImportQueue = new java.util.ArrayDeque<>();
+    private int statImportSuccess;
+
+    private void startStatImportQueue() {
+        statImportSuccess = 0;
+        runStatImportQueue();
+    }
+
+    private void runStatImportQueue() {
+        Runnable next = statImportQueue.poll();
+        if (next == null) {
+            if (statImportSuccess > 0) {
+                rebootPrompt("统计导入完成 " + statImportSuccess + " 项");
+            }
+            return;
+        }
         try {
-            if (FileUtil.copyTo(FileUtil.getExportedStatisticsFile(), currentStatisticsFile())) {
-                ToastUtil.show(host, "导入成功！");
+            next.run();
+        } catch (Throwable t) {
+            Log.printStackTrace(t);
+            runStatImportQueue();
+        }
+    }
+
+    private void importStatsFromFiles() {
+        java.io.File[] files = statsExportDir().listFiles((d, n) -> n.toLowerCase(java.util.Locale.ROOT).endsWith(".json")
+                && (n.startsWith("统计_") || n.equals("statistics.json") || n.startsWith("statistics_")));
+        if (files == null || files.length == 0) {
+            ToastUtil.show(host, "Download/" + FileUtil.CONFIG_DIRECTORY_NAME + "/ 下暂无统计文件");
+            return;
+        }
+        final java.io.File[] sorted = files;
+        java.util.Arrays.sort(sorted, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
+        String[] names = new String[sorted.length + 1];
+        names[0] = "全选 / 全不选";
+        for (int i = 0; i < sorted.length; i++) {
+            names[i + 1] = sorted[i].getName();
+        }
+        final boolean[] checked = new boolean[sorted.length + 1];
+        new android.app.AlertDialog.Builder(host)
+                .setTitle("选择统计文件（可多选）")
+                .setMultiChoiceItems(names, checked, (d, w, isChecked) ->
+                        onSelectAllRow((android.app.AlertDialog) d, checked, w, isChecked))
+                .setNegativeButton("取消", null)
+                .setPositiveButton("导入所选", (d, w) -> {
+                    int chosen = 0;
+                    for (int i = 0; i < sorted.length; i++) {
+                        if (checked[i + 1]) {
+                            final java.io.File f = sorted[i];
+                            statImportQueue.add(() -> importStatFileTask(f));
+                            chosen++;
+                        }
+                    }
+                    if (chosen == 0) {
+                        ToastUtil.show(host, "未选择文件");
+                        return;
+                    }
+                    startStatImportQueue();
+                })
+                .show();
+    }
+
+    private void importStatsFromZip() {
+        final java.io.File[] pkgs = io.github.stone.sesame.util.FullBackupUtil.listBackupPackages();
+        if (pkgs.length == 0) {
+            ToastUtil.show(host, "还没有备份包");
+            return;
+        }
+        String[] items = new String[pkgs.length];
+        for (int i = 0; i < pkgs.length; i++) {
+            items[i] = pkgs[i].getName();
+        }
+        new android.app.AlertDialog.Builder(host)
+                .setTitle("从整包提取 · 选择备份包")
+                .setItems(items, (d, w) -> chooseStatsInZip(pkgs[w]))
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void chooseStatsInZip(final java.io.File zip) {
+        // v21172：跳过"全局统计"空壳条目（无账号时的兜底文件，实测全零）；文件本身仍随整包恢复还原
+        final java.util.List<String[]> entries = new java.util.ArrayList<>();
+        for (String[] e : io.github.stone.sesame.util.FullBackupUtil.listStatisticsEntries(zip)) {
+            if (e[0] == null || e[0].isEmpty()) {
+                continue;
+            }
+            entries.add(e);
+        }
+        if (entries.isEmpty()) {
+            ToastUtil.show(host, "该包内没有统计数据");
+            return;
+        }
+        String[] items = new String[entries.size() + 1];
+        items[0] = "全选 / 全不选";
+        for (int i = 0; i < entries.size(); i++) {
+            String uid = entries.get(i)[0];
+            items[i + 1] = accountLabel(uid) + (accountExists(uid) ? "" : " · 本机无此账号，不可恢复");
+        }
+        final boolean[] checked = new boolean[entries.size() + 1];
+        new android.app.AlertDialog.Builder(host)
+                .setTitle("导入统计 · 选择账号")
+                .setMultiChoiceItems(items, checked, (d, w, isChecked) ->
+                        onSelectAllRow((android.app.AlertDialog) d, checked, w, isChecked))
+                .setNegativeButton("取消", null)
+                .setPositiveButton("导入所选", (d, w) -> {
+                    int chosen = 0;
+                    for (int i = 0; i < entries.size(); i++) {
+                        if (!checked[i + 1]) {
+                            continue;
+                        }
+                        final String uid = entries.get(i)[0];
+                        final String entryName = entries.get(i)[1];
+                        if (!uid.isEmpty() && !accountExists(uid)) {
+                            ToastUtil.show(host, "已跳过 ID 尾号 " + tail(uid) + "：本机无此账号");
+                            continue;
+                        }
+                        final long exportTime = zip.lastModified();
+                        statImportQueue.add(() -> {
+                            String json = io.github.stone.sesame.util.FullBackupUtil.readEntry(zip, entryName);
+                            if (json == null || json.trim().isEmpty()) {
+                                ToastUtil.show(host, "条目读取失败：" + entryName);
+                                runStatImportQueue();
+                                return;
+                            }
+                            if (uid.isEmpty()) {
+                                legacyImportDialog(json, exportTime);
+                            } else {
+                                importStatToAccount(uid, json, exportTime);
+                            }
+                        });
+                        chosen++;
+                    }
+                    if (chosen == 0) {
+                        ToastUtil.show(host, "未选择可导入的统计");
+                        return;
+                    }
+                    startStatImportQueue();
+                })
+                .show();
+    }
+
+    /** 文件来源：有信封按 uid 自动对号；无信封走旧文件手动确认 */
+    private void importStatFileTask(java.io.File f) {
+        String raw = FileUtil.readFromFile(f);
+        if (raw == null || raw.trim().isEmpty()) {
+            ToastUtil.show(host, "文件为空或读取失败：" + f.getName());
+            runStatImportQueue();
+            return;
+        }
+        try {
+            JSONObject parsed = new JSONObject(raw);
+            if (parsed.has("data") && parsed.has("uid")) {
+                String uid = parsed.optString("uid");
+                long exportTime = parsed.optLong("exportTime");
+                JSONObject data = parsed.optJSONObject("data");
+                if (data == null) {
+                    ToastUtil.show(host, "信封数据损坏：" + f.getName());
+                    runStatImportQueue();
+                    return;
+                }
+                String dataJson = data.toString();
+                if (uid.isEmpty()) {
+                    legacyImportDialog(dataJson, exportTime);
+                    return;
+                }
+                if (!accountExists(uid)) {
+                    ToastUtil.show(host, "已拒绝 " + f.getName() + "：本机无 ID 尾号 " + tail(uid) + " 的账号");
+                    runStatImportQueue();
+                    return;
+                }
+                importStatToAccount(uid, dataJson, exportTime);
             } else {
-                ToastUtil.show(host, "导入失败");
+                legacyImportDialog(raw, 0L);
             }
         } catch (Throwable t) {
-            ToastUtil.show(host, "导入失败");
+            Log.printStackTrace(t);
+            ToastUtil.show(host, "不是有效的统计文件：" + f.getName());
+            runStatImportQueue();
+        }
+    }
+
+    /** 旧文件/全局兜底：无账号标识，手动选账号 + 醒目二次确认 */
+    private void legacyImportDialog(final String dataJson, final long exportTime) {
+        final java.util.List<String> uids = accountUids();
+        if (uids.isEmpty()) {
+            ToastUtil.show(host, "未检测到账号，无法导入");
+            runStatImportQueue();
+            return;
+        }
+        final int[] selected = {0};
+        new android.app.AlertDialog.Builder(host)
+                .setTitle("旧文件 · 选择目标账号")
+                .setMessage("此文件无账号标识，无法自动核验，请手动选择导入目标。")
+                .setSingleChoiceItems(accountItems(uids), 0, (d, w) -> selected[0] = w)
+                .setNegativeButton("取消", (d, w) -> runStatImportQueue())
+                .setPositiveButton("下一步", (d, w) -> {
+                    final String uid = uids.get(selected[0]);
+                    new android.app.AlertDialog.Builder(host)
+                            .setTitle("二次确认")
+                            .setMessage("此文件无账号标识，无法自动核验。\n\n确认导入到：" + accountLabel(uid) + "？")
+                            .setNegativeButton("取消", (d2, w2) -> runStatImportQueue())
+                            .setPositiveButton("确认导入该账号", (d2, w2) -> importStatToAccount(uid, dataJson, exportTime))
+                            .show();
+                })
+                .show();
+    }
+
+    /** 导入到指定账号：已有非零统计时弹三选（默认取消），否则直接留底覆盖 */
+    private void importStatToAccount(final String uid, final String dataJson, final long exportTime) {
+        try {
+            final JSONObject backup = new JSONObject(dataJson);
+            java.io.File targetFile = FileUtil.getStatisticsFile(uid);
+            String currentRaw = targetFile.exists() ? FileUtil.readFromFile(targetFile) : null;
+            final String currentRawFinal = currentRaw;
+            final JSONObject current = (currentRaw == null || currentRaw.trim().isEmpty())
+                    ? new JSONObject() : new JSONObject(currentRaw);
+            if (!hasAnyStat(current)) {
+                doStatOverwrite(uid, backup, currentRawFinal);
+                return;
+            }
+            new android.app.AlertDialog.Builder(host)
+                    .setTitle("该账号已有统计")
+                    .setMessage("账号：" + accountLabel(uid) + "\n\n累加：把备份的数值加到现有统计上（重装后重新累计时选这个）\n覆盖：回到备份时的数值（先自动留底）")
+                    .setPositiveButton("累加", (d, w) -> checkMergeHistory(uid, backup, currentRawFinal, exportTime))
+                    .setNeutralButton("覆盖", (d, w) -> doStatOverwrite(uid, backup, currentRawFinal))
+                    .setNegativeButton("取消", (d, w) -> runStatImportQueue())
+                    .setOnCancelListener(d -> runStatImportQueue())
+                    .show();
+        } catch (Throwable t) {
+            Log.printStackTrace(t);
+            ToastUtil.show(host, "统计数据解析失败，已跳过");
+            runStatImportQueue();
+        }
+    }
+
+    /** 防重复累加：同 uid + 同导出时间的备份已合并过则警告 */
+    private void checkMergeHistory(final String uid, final JSONObject backup, final String currentRaw, final long exportTime) {
+        if (wasMerged(uid, exportTime)) {
+            String time = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US)
+                    .format(new java.util.Date(exportTime));
+            new android.app.AlertDialog.Builder(host)
+                    .setTitle("防重复累加提醒")
+                    .setMessage("该备份（导出于 " + time + "）已合并过一次。\n再次累加会重复计数、数值虚高。")
+                    .setNegativeButton("取消", (d, w) -> runStatImportQueue())
+                    .setPositiveButton("仍要继续", (d, w) -> doStatMerge(uid, backup, currentRaw, exportTime))
+                    .show();
+        } else {
+            doStatMerge(uid, backup, currentRaw, exportTime);
+        }
+    }
+
+    private void doStatOverwrite(String uid, JSONObject backup, String currentRaw) {
+        backupCurrentStats(uid, currentRaw);
+        if (writeStats(uid, backup)) {
+            afterStatImport(uid);
+            ToastUtil.show(host, "已导入：" + accountLabel(uid));
+            statImportSuccess++;
+        } else {
+            ToastUtil.show(host, "写入失败：" + accountLabel(uid));
+        }
+        runStatImportQueue();
+    }
+
+    private void doStatMerge(String uid, JSONObject backup, String currentRaw, long exportTime) {
+        try {
+            backupCurrentStats(uid, currentRaw);
+            JSONObject current = (currentRaw == null || currentRaw.trim().isEmpty())
+                    ? new JSONObject() : new JSONObject(currentRaw);
+            // 同年加 year、同月加 month；day 保留当前（备份 day 过期后本就会自动清零）
+            for (String section : new String[]{"year", "month"}) {
+                JSONObject c = current.optJSONObject(section);
+                JSONObject b = backup.optJSONObject(section);
+                if (c == null || b == null || c.optInt("time") != b.optInt("time")) {
+                    continue;
+                }
+                for (String f : STAT_FIELDS) {
+                    c.put(f, c.optInt(f) + b.optInt(f));
+                }
+            }
+            if (writeStats(uid, current)) {
+                recordMerge(uid, exportTime);
+                afterStatImport(uid);
+                ToastUtil.show(host, "已累加合并：" + accountLabel(uid));
+                statImportSuccess++;
+            } else {
+                ToastUtil.show(host, "写入失败：" + accountLabel(uid));
+            }
+        } catch (Throwable t) {
+            Log.printStackTrace(t);
+            ToastUtil.show(host, "合并失败：" + accountLabel(uid));
+        }
+        runStatImportQueue();
+    }
+
+    private boolean hasAnyStat(JSONObject stat) {
+        for (String section : STAT_SECTIONS) {
+            JSONObject s = stat.optJSONObject(section);
+            if (s == null) {
+                continue;
+            }
+            for (String f : STAT_FIELDS) {
+                if (s.optInt(f) != 0) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** 覆盖/合并前留底：bak/statistics_<uid>_before_import_<时间戳>.json */
+    private void backupCurrentStats(String uid, String currentRaw) {
+        try {
+            if (currentRaw == null || currentRaw.trim().isEmpty()) {
+                return;
+            }
+            String safe = (uid == null || uid.isEmpty()) ? "global" : uid;
+            java.io.File out = new java.io.File(FileUtil.getBackupDirectoryFile(),
+                    "statistics_" + safe + "_before_import_" + System.currentTimeMillis() + ".json");
+            FileUtil.write2File(currentRaw, out);
+        } catch (Throwable t) {
+            Log.printStackTrace(t);
+        }
+    }
+
+    private boolean writeStats(String uid, JSONObject stat) {
+        return FileUtil.write2File(stat.toString(), FileUtil.getStatisticsFile(uid));
+    }
+
+    /** 模块进程内存刷新；宿主进程内存靠重启支付宝刷新（rebootPrompt 统一引导） */
+    private void afterStatImport(String uid) {
+        try {
+            if (uid != null && uid.equals(currentUidSafe())) {
+                io.github.stone.sesame.util.Statistics.load(uid);
+            }
+        } catch (Throwable t) {
+            Log.printStackTrace(t);
+        }
+    }
+
+    private java.io.File mergeHistoryFile() {
+        return new java.io.File(FileUtil.CONFIG_DIRECTORY_FILE, "stats_import_history.json");
+    }
+
+    private boolean wasMerged(String uid, long exportTime) {
+        try {
+            java.io.File f = mergeHistoryFile();
+            if (!f.exists()) {
+                return false;
+            }
+            String raw = FileUtil.readFromFile(f);
+            if (raw == null || raw.trim().isEmpty()) {
+                return false;
+            }
+            JSONArray arr = new JSONArray(raw);
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o != null && o.optLong("exportTime") == exportTime
+                        && uid.equals(o.optString("uid"))) {
+                    return true;
+                }
+            }
+        } catch (Throwable t) {
+            Log.printStackTrace(t);
+        }
+        return false;
+    }
+
+    private void recordMerge(String uid, long exportTime) {
+        try {
+            JSONArray arr = new JSONArray();
+            java.io.File f = mergeHistoryFile();
+            if (f.exists()) {
+                String raw = FileUtil.readFromFile(f);
+                if (raw != null && !raw.trim().isEmpty()) {
+                    arr = new JSONArray(raw);
+                }
+            }
+            JSONObject o = new JSONObject();
+            o.put("uid", uid);
+            o.put("exportTime", exportTime);
+            o.put("mergeTime", System.currentTimeMillis());
+            arr.put(o);
+            FileUtil.write2File(arr.toString(2), f);
+        } catch (Throwable t) {
+            Log.printStackTrace(t);
         }
     }
 

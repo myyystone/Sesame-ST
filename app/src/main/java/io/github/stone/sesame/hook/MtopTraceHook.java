@@ -132,7 +132,7 @@ public final class MtopTraceHook {
             }
             if (hooked > 0) {
                 installed = true;
-                if (io.github.stone.sesame.util.CaptureSwitch.isEnabled()) {
+                if (io.github.stone.sesame.util.CaptureSwitch.isTraceEnabled()) {
                     Log.sports("MtopTrace: 已挂载 " + hooked + " 个观察点(" + target.getName()
                             + "), alisports 报文会完整落盘到 trace 目录");
                 }
@@ -150,7 +150,7 @@ public final class MtopTraceHook {
             @Override
             protected void beforeHookedMethod(MethodHookParam param) {
                 try {
-                    if (!io.github.stone.sesame.util.CaptureSwitch.isEnabled()) {
+                    if (!io.github.stone.sesame.util.CaptureSwitch.isTraceEnabled()) {
                         return;
                     }
                     Object arg = param.args == null || param.args.length == 0 ? null : param.args[0];
@@ -194,7 +194,7 @@ public final class MtopTraceHook {
                 if (StringUtil.isEmpty(api)) {
                     return;
                 }
-                if (!io.github.stone.sesame.util.CaptureSwitch.isEnabled()) {
+                if (!io.github.stone.sesame.util.CaptureSwitch.isTraceEnabled()) {
                     return;
                 }
                 try {

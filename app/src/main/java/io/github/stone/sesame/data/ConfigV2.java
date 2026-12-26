@@ -1,6 +1,9 @@
 package io.github.stone.sesame.data;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import lombok.Data;
 
 import io.github.stone.sesame.data.task.ModelTask;
@@ -383,6 +386,212 @@ public class ConfigV2 {
             Log.printStackTrace(TAG, t);
             return false;
         }
+    }
+
+    /**
+     * v21169 P4-1：用该账号最新滚动备份恢复配置。
+     * 复用 importConfig 同一条已验证路径（解析校验 → 强制留底 → 原子写），
+     * 留底文件名带 _backup_ 时间戳，不会被滚动机制误用。
+     * 仅当恢复的是当前内存账号时才重载内存；其他账号只做文件级恢复，避免污染 INSTANCE。
+     *
+     * @return true=恢复成功
+     */
+    public static synchronized boolean restoreLatestBackup(String userId) {
+        if (StringUtil.isEmpty(userId)) {
+            return false;
+        }
+        try {
+            File backup = FileUtil.findLatestBackupFile(userId);
+            if (backup == null || !backup.exists()) {
+                return false;
+            }
+            try (java.io.InputStream in = new java.io.FileInputStream(backup)) {
+                boolean ok = importConfig(userId, in);
+                if (ok && Objects.equals(userId, loadedUserId)) {
+                    load(userId);
+                }
+                if (ok) {
+                    Log.record(TAG + ", 恢复最近备份: " + FileUtil.displayName(userId) + "#源: " + backup.getName());
+                }
+                return ok;
+            }
+        } catch (Throwable t) {
+            Log.printStackTrace(TAG, t);
+            return false;
+        }
+    }
+
+    // ========== v21173 P5-1：清空全部账号任务黑名单 ==========
+
+    /**
+     * 允许清空的黑名单字段白名单（model|field|日志标签）。
+     * 明确不含 sendBackShopBlackList（手动送回好友名单）与 dontCollectList（能量不帮收好友偏好）。
+     */
+    private static final String[][] BLACKLIST_FIELDS = {
+            {"AntFarm", "AntFarmDoFarmTaskList", "庄园饲料黑名单"},
+            {"AntFarm", "AntFarmChickenChefTaskList", "庄园大厨任务黑名单"},
+            {"AntFarm", "AntFarmDrawMachineTaskList", "庄园抽抽乐黑名单"},
+            {"AntForestV2", "AntForestVitalityTaskList", "森林活力值黑名单"},
+            {"AntForestV2", "AntForestHuntTaskList", "森林抽抽乐黑名单"},
+            {"AntForestV2", "MonopolyTaskList", "森林保护地黑白名单"},
+            {"AntDodo", "AntDodoTaskList", "物种任务黑名单"},
+            {"AntMember", "AntMemberTaskList", "会员任务黑名单"},
+            {"AntMember", "AntMemberAdTaskList", "会员广告任务黑名单"},
+            {"AntMember", "GoldTicketTaskList", "黄金票任务黑名单"},
+            {"AntMember", "MemberCreditSesameTaskList", "芝麻粒任务黑名单"},
+            {"AntMember", "WelfareFundTaskList", "福利金任务黑名单"},
+            {"AntOcean", "AntOceanAntiepTaskList", "海洋任务黑名单"},
+            {"AntOcean", "AntOceanFishBlackList", "海洋摸鱼任务黑名单"},
+            {"AntOrchard", "AntOrchardTaskList", "农场任务黑名单"},
+            {"AntOrchard", "AntOrchardDrawTaskList", "农场抽抽乐黑名单"},
+            {"AntOrchard", "GoldenBeansTaskList", "金豆任务黑名单"},
+            {"AntSports", "AntSportsTaskList", "运动任务黑名单"},
+            {"AntStall", "AntStallTaskList", "新村任务黑名单"},
+    };
+
+    /** 清空结果：供设置页 Toast 与宿主日志使用 */
+    public static class BlacklistClearResult {
+        /** 涉及到的账号全部处理成功（无留底失败/写失败/解析失败） */
+        public boolean allSucceeded = true;
+        public int accountsChanged;
+        public int clearedItems;
+        public int backupFailed;
+        public int writeFailed;
+        public int parseFailed;
+    }
+
+    /**
+     * 清空所有账号 19 个任务黑名单列表的 value（文件级逐个账号处理，必要时重载当前内存账号）。
+     * 每个有改动的账号先强制滚动留底（复用 bak A→B→C 槽位），留底失败的账号不写。
+     * 可在模块 App 进程或宿主进程调用。
+     */
+    public static synchronized BlacklistClearResult clearAllBlacklists() {
+        BlacklistClearResult result = new BlacklistClearResult();
+        File configDir = FileUtil.CONFIG_DIRECTORY_FILE;
+        File[] dirs = configDir == null ? null : configDir.listFiles();
+        if (dirs == null || dirs.length == 0) {
+            Log.record(TAG + ", 清空黑名单：未发现账号配置目录");
+            return result;
+        }
+        java.util.Arrays.sort(dirs, (a, b) -> a.getName().compareTo(b.getName()));
+        boolean loadedAccountCleared = false;
+        for (File dir : dirs) {
+            if (dir == null || !dir.isDirectory()) {
+                continue;
+            }
+            String uid = dir.getName();
+            if (StringUtil.isEmpty(uid) || "ali_config".equals(uid)) {
+                continue;
+            }
+            File file = new File(dir, "config_v2.json");
+            if (!file.isFile()) {
+                continue;
+            }
+            String uidDisplay = FileUtil.displayName(uid);
+            ObjectNode root;
+            try {
+                String original = FileUtil.readFromFile(file);
+                if (StringUtil.isEmpty(original)) {
+                    result.parseFailed++;
+                    Log.record(TAG + ", 清空黑名单跳过[" + uidDisplay + "]#读取配置为空");
+                    continue;
+                }
+                JsonNode parsed = JsonUtil.copyMapper().readTree(original);
+                if (!(parsed instanceof ObjectNode)) {
+                    result.parseFailed++;
+                    Log.record(TAG + ", 清空黑名单跳过[" + uidDisplay + "]#配置根不是对象");
+                    continue;
+                }
+                root = (ObjectNode) parsed;
+            } catch (Throwable t) {
+                result.parseFailed++;
+                Log.record(TAG + ", 清空黑名单跳过[" + uidDisplay + "]#解析失败: " + t.getMessage());
+                continue;
+            }
+            JsonNode modelsNode = root.get("modelFieldsMap");
+            if (!(modelsNode instanceof ObjectNode)) {
+                continue;
+            }
+            ObjectNode models = (ObjectNode) modelsNode;
+            int accountItems = 0;
+            StringBuilder detail = new StringBuilder();
+            for (String[] def : BLACKLIST_FIELDS) {
+                JsonNode modelNode = models.get(def[0]);
+                if (!(modelNode instanceof ObjectNode)) {
+                    continue;
+                }
+                JsonNode fieldNode = ((ObjectNode) modelNode).get(def[1]);
+                if (!(fieldNode instanceof ObjectNode)) {
+                    continue;
+                }
+                ObjectNode fieldObj = (ObjectNode) fieldNode;
+                JsonNode valueNode = fieldObj.get("value");
+                if (valueNode == null || valueNode.isNull()) {
+                    continue;
+                }
+                int cleared;
+                if (valueNode instanceof ArrayNode) {
+                    cleared = valueNode.size();
+                    if (cleared == 0) {
+                        continue;
+                    }
+                    ((ArrayNode) valueNode).removeAll();
+                } else {
+                    // 非数组脏数据（旧版本/手改）：置为空数组，保持配置可读
+                    cleared = 1;
+                    fieldObj.putArray("value");
+                }
+                accountItems += cleared;
+                if (detail.length() > 0) {
+                    detail.append("、");
+                }
+                detail.append(def[2]).append("×").append(cleared);
+            }
+            if (accountItems == 0) {
+                continue;
+            }
+            // 先留底再写：复用现有滚动备份槽位，留底失败则该账号不写
+            if (!FileUtil.forceBackupConfigV2Rolling(uid)) {
+                result.backupFailed++;
+                Log.record(TAG + ", 清空黑名单跳过[" + uidDisplay + "]#留底备份失败");
+                continue;
+            }
+            boolean written;
+            try {
+                written = FileUtil.write2File(JsonUtil.toFormatJsonString(root), file);
+            } catch (Throwable t) {
+                written = false;
+            }
+            if (!written) {
+                result.writeFailed++;
+                Log.record(TAG + ", 清空黑名单失败[" + uidDisplay + "]#写入磁盘失败");
+                continue;
+            }
+            result.accountsChanged++;
+            result.clearedItems += accountItems;
+            if (Objects.equals(uid, loadedUserId)) {
+                loadedAccountCleared = true;
+            }
+            Log.record(TAG + ", 清空黑名单[" + uidDisplay + "]: " + detail + "，共" + accountItems + "项");
+        }
+        // 当前内存账号被清过：重读磁盘，避免任务线程/设置页继续用清空前的内存配置
+        if (loadedAccountCleared && INSTANCE.isInit() && !StringUtil.isEmpty(loadedUserId)) {
+            try {
+                load(loadedUserId);
+            } catch (Throwable t) {
+                Log.printStackTrace(TAG, t);
+            }
+        }
+        if (result.backupFailed > 0 || result.writeFailed > 0 || result.parseFailed > 0) {
+            result.allSucceeded = false;
+        }
+        if (result.accountsChanged > 0 || !result.allSucceeded) {
+            Log.record(TAG + ", 清空黑名单完成：账号" + result.accountsChanged + "个，清空" + result.clearedItems + "项"
+                    + (result.backupFailed > 0 ? "，留底失败" + result.backupFailed + "个" : "")
+                    + (result.writeFailed > 0 ? "，写入失败" + result.writeFailed + "个" : "")
+                    + (result.parseFailed > 0 ? "，解析失败" + result.parseFailed + "个" : ""));
+        }
+        return result;
     }
 
     public static synchronized ConfigV2 load(String userId) {

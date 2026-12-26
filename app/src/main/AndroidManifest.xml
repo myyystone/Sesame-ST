@@ -69,6 +69,12 @@
             tools:targetApi="n" />
 
         <activity
+            android:name="io.github.stone.sesame.ui.NativeTodayOverviewActivity"
+            android:exported="false"
+            android:resizeableActivity="true"
+            tools:targetApi="n" />
+
+        <activity
             android:name="io.github.stone.sesame.ui.NativeShellActivity"
             android:exported="true"
             android:resizeableActivity="true"
