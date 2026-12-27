@@ -7,46 +7,61 @@ import java.util.Iterator;
 import io.github.stone.sesame.hook.ApplicationHook;
 
 /**
- * 好家无忧卡接口（自 love 1.5.38/1.5.39 的 {@code HaoJiaRpcCall} 移植）。
+ * 好家无忧卡接口。
  *
- * <p>走支付宝「缴费频道」的小程序组件调用：channel=jiaofei_card_promo，
- * operationParamIdentify=independent_component_program2023082800847098。
+ * <p>2026-12-27 按 love 1.6.9 {@code HaoJiaRpcCall} 换成活动页当前协议（P14）：
+ * <ul>
+ *   <li>{@code operationParamIdentify}：independent_component_program2026062903615094</li>
+ *   <li>签到组件：independent_component_sign_in_03386004_...</li>
+ *   <li>任务组件：independent_component_task_reward_v2_03385041_...</li>
+ *   <li>body 与组件体都不再带 {@code channel}；组件体为空时传空对象</li>
+ *   <li>任务从「只有 apply」改为 apply（领 recordNo）→ process（提交完成）两段式</li>
+ * </ul>
  */
 public final class HaoJiaRpcCall {
 
-    private static final String CHANNEL = "jiaofei_card_promo";
-    private static final String OPERATION_PARAM_ID = "independent_component_program2023082800847098";
+    /** 好家缴费金活动页当前使用的组件程序 ID */
+    private static final String OPERATION_PARAM_ID = "independent_component_program2026062903615094";
+    private static final String SIGN_COMPONENT_PREFIX = "independent_component_sign_in_03386004";
+    private static final String TASK_COMPONENT_PREFIX = "independent_component_task_reward_v2_03385041";
 
     private HaoJiaRpcCall() {
     }
 
     /** 查询签到状态。 */
     public static String querySignIn() throws Exception {
-        return request("independent_component_sign_in_00966139_independent_component_sign_in_recall", null);
+        return request(SIGN_COMPONENT_PREFIX + "_independent_component_sign_in_recall", null);
     }
 
     /** 执行签到。 */
     public static String doSignIn(String code) throws Exception {
-        JSONObject param = new JSONObject();
-        param.put("code", code);
-        return request("independent_component_sign_in_00966139_independent_component_sign_in", param);
+        JSONObject body = new JSONObject();
+        body.put("code", code);
+        return request(SIGN_COMPONENT_PREFIX + "_independent_component_sign_in", body);
     }
 
     /** 查询任务列表。 */
     public static String queryTaskList() throws Exception {
-        return request("independent_component_task_reward_00793835_independent_component_task_reward_query", null);
+        return request(TASK_COMPONENT_PREFIX + "_independent_component_task_reward_query", null);
     }
 
-    /** 申请（完成）任务。 */
+    /** 任务领取：拿到 recordNo。 */
     public static String applyTask(String code) throws Exception {
-        JSONObject param = new JSONObject();
-        param.put("code", code);
-        return request("independent_component_task_reward_00793835_independent_component_task_reward_apply", param);
+        JSONObject body = new JSONObject();
+        body.put("code", code);
+        return request(TASK_COMPONENT_PREFIX + "_independent_component_task_reward_apply", body);
+    }
+
+    /** 任务提交完成：带 apply 拿到的 recordNo。 */
+    public static String processTask(String code, String recordNo) throws Exception {
+        JSONObject body = new JSONObject();
+        body.put("code", code);
+        body.put("recordNo", recordNo);
+        return request(TASK_COMPONENT_PREFIX + "_independent_component_task_reward_process", body);
     }
 
     private static String request(String componentCode, JSONObject param) throws Exception {
         JSONObject componentBody = new JSONObject();
-        componentBody.put("channel", CHANNEL);
         if (param != null) {
             Iterator<String> keys = param.keys();
             while (keys.hasNext()) {
@@ -58,7 +73,6 @@ public final class HaoJiaRpcCall {
         components.put(componentCode, componentBody);
 
         JSONObject body = new JSONObject();
-        body.put("channel", CHANNEL);
         body.put("components", components);
         body.put("operationParamIdentify", OPERATION_PARAM_ID);
         body.put("source", "jiaofei");

@@ -260,6 +260,41 @@ public abstract class ModelTask extends Model {
         }
     }
 
+    /**
+     * P11-B · 把当前轮次与账号身份包进任务：子线程执行时恢复身份，过期/切号则直接跳过。
+     * 新建的线程默认没有 THREAD_EPOCH/THREAD_UID，直接发请求会脱离本轮任务管理，
+     * 因此多线路收能量等场景必须通过本方法包装后再提交到线程池。
+     */
+    public static Runnable wrapWithCurrentToken(Runnable runnable) {
+        final Long epoch = THREAD_EPOCH.get();
+        final String uid = THREAD_UID.get();
+        return () -> {
+            Long prevEpoch = THREAD_EPOCH.get();
+            String prevUid = THREAD_UID.get();
+            if (epoch != null) {
+                if (epoch.longValue() != RUN_EPOCH.get()) {
+                    return;
+                }
+                THREAD_EPOCH.set(epoch);
+                THREAD_UID.set(uid);
+            }
+            try {
+                runnable.run();
+            } finally {
+                if (prevEpoch != null) {
+                    THREAD_EPOCH.set(prevEpoch);
+                } else {
+                    THREAD_EPOCH.remove();
+                }
+                if (prevUid != null) {
+                    THREAD_UID.set(prevUid);
+                } else {
+                    THREAD_UID.remove();
+                }
+            }
+        };
+    }
+
     /** v20819：模块配置指纹（排除纯文本展示字段），用于判断"设置有没有改过"。 */
     private static String computeConfigHash(String modelCode) {
         try {

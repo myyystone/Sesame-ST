@@ -185,6 +185,16 @@ public class AntOrchardRpcCall {
         return ApplicationHook.requestString("com.alipay.antiepdrawprod.batchDrawantorchard", "[{\"activityId\":\"" + activityId + "\",\"requestType\":\"NORMAL\",\"sceneCode\":\"ORCHARD_GOODS_DRAW\",\"source\":\"antorchard\",\"times\":" + times + ",\"version\":\"" + SUPPORT_AGRI_VERSION + "\"}]");
     }
 
+    /** P10 · 助农行动查询进度与成就档位（periodId 如 ZHAOTONG_APPLE；Love 1.6.9） */
+    public static String querySupportAgriActivity(String periodId) {
+        return ApplicationHook.requestString("com.alipay.antorchard.querySupportAgriActivity", "[{\"periodId\":\"" + periodId + "\",\"requestType\":\"NORMAL\",\"sceneCode\":\"ORCHARD\",\"source\":\"ch_appcenter__chsub_commonapp\",\"version\":\"" + SUPPORT_AGRI_VERSION + "\"}]");
+    }
+
+    /** P10 · 助农好农货连抽：sceneCode 取服务端 activity.drawScene（Love 1.6.9） */
+    public static String batchDrawAgriGoods(String activityId, String sceneCode, int times) {
+        return ApplicationHook.requestString("com.alipay.antiepdrawprod.batchDrawantorchard", "[{\"activityId\":\"" + activityId + "\",\"requestType\":\"NORMAL\",\"sceneCode\":\"" + sceneCode + "\",\"source\":\"antorchard\",\"times\":" + times + ",\"version\":\"" + SUPPORT_AGRI_VERSION + "\"}]");
+    }
+
     public static String orchardSeedList() {
         return ApplicationHook.requestString("com.alipay.antfarm.orchardSeedList", "[{\"from\":\"SEED_LIST\",\"page\":0,\"pvuuid\":\"" + System.currentTimeMillis() + "\",\"requestType\":\"NORMAL\",\"sceneCode\":\"ORCHARD\",\"source\":\"ch_appcollect__chsub_my-recentlyUsed\",\"version\":\"" + VERSION + "\"}]");
     }

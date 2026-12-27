@@ -78,7 +78,6 @@ public final class FieldGroupMap {
         GROUP.put("OtherTask|youthPrivilegeSignIn", "青春特权");
         GROUP.put("OtherTask|youthPrivilegeTask", "青春特权");
         GROUP.put("OtherTask|youthPrivilegeDraw", "青春特权");
-        GROUP.put("OtherTask|signinCalendar", "其它任务");
         GROUP.put("OtherTask|dailyCashEnable", "天天赚现金");
         GROUP.put("OtherTask|dailyCashCheckIn", "天天赚现金");
         GROUP.put("OtherTask|dailyCashReceive", "天天赚现金");
@@ -86,13 +85,6 @@ public final class FieldGroupMap {
         GROUP.put("OtherTask|dayDaySaveEnable", "稳当当");
         GROUP.put("OtherTask|dayDaySaveCheckIn", "稳当当");
         GROUP.put("OtherTask|dayDaySaveIntervalHours", "稳当当");
-        GROUP.put("OtherTask|luckCardEnable", "好运卡");
-        GROUP.put("OtherTask|luckCardInspect", "好运卡");
-        GROUP.put("OtherTask|luckCardIntervalHours", "好运卡");
-        GROUP.put("OtherTask|videoEnable", "视频红包");
-        GROUP.put("OtherTask|videoMinSeconds", "视频红包");
-        GROUP.put("OtherTask|videoIntervalHours", "视频红包");
-        GROUP.put("OtherTask|videoReserve", "视频红包");
         GROUP.put("OtherTask|animalEnable", "动物竞猜");
         GROUP.put("OtherTask|animalGuess", "动物竞猜");
         GROUP.put("OtherTask|animalGuessBet", "动物竞猜");
@@ -108,6 +100,14 @@ public final class FieldGroupMap {
         GROUP.put("OtherTask|flowerRecordPushUrl", "种花大作战");
         GROUP.put("OtherTask|parcelJourney", "其它任务");
         GROUP.put("OtherTask|haojiaWuyou", "其它任务");
+        // 实体红包（P13，love 1.6.9 独立模块并入）
+        GROUP.put("OtherTask|intervalHours", "实体红包");
+        GROUP.put("OtherTask|inspect", "实体红包");
+        GROUP.put("OtherTask|claimCompleted", "实体红包");
+        GROUP.put("OtherTask|dailyLottery", "实体红包");
+        GROUP.put("OtherTask|coinGame", "实体红包");
+        GROUP.put("OtherTask|payAwardTasks", "实体红包");
+        GROUP.put("OtherTask|cookGame", "实体红包");
         GROUP.put("OtherTask|manualWhackMole", "手动任务");
         GROUP.put("OtherTask|manualEnergyRain", "手动任务");
         GROUP.put("OtherTask|manualSendBackAnimal", "手动任务");
@@ -140,6 +140,13 @@ public final class FieldGroupMap {
         GROUP.put("AntMember|sesameAlchemyBeanLimit", "炼金与金豆");
         GROUP.put("AntMember|sesameAlchemyReserveZml", "炼金与金豆");
         GROUP.put("AntMember|pointTreasureBox", "炼金与金豆");
+        // 芝麻树（D13，Love 1.6.6 + 1.6.9）
+        GROUP.put("AntMember|sesameTreeTask", "芝麻树");
+        GROUP.put("AntMember|sesameTreeAutoClean", "芝麻树");
+        // 赚工分（D01，GR 2.1.5）
+        GROUP.put("AntMember|zhuanGongFen", "赚工分");
+        GROUP.put("AntMember|zhuanGongFenSignIn", "赚工分");
+        GROUP.put("AntMember|zhuanGongFenInterval", "赚工分");
         GROUP.put("AntMember|promise", "日常签到");
         GROUP.put("AntMember|promiseList", "日常签到");
         GROUP.put("AntMember|signinCalendar", "日常签到");
@@ -186,6 +193,7 @@ public final class FieldGroupMap {
         GROUP.put("AntSports|WALK_GRID_MAX", "健康岛");
         GROUP.put("AntSports|WALK_GRID_LIMIT", "健康岛");
         GROUP.put("AntSports|exchangePiecesEnable", "健康岛兑换");
+        GROUP.put("AntSports|exchangePiecesScope", "健康岛兑换");
         GROUP.put("AntSports|exchangePiecesPrizeId", "健康岛兑换");
         GROUP.put("AntSports|exchangePiecesAutoPick", "健康岛兑换");
         GROUP.put("AntSports|exchangePiecesMax", "健康岛兑换");
@@ -214,28 +222,33 @@ public final class FieldGroupMap {
         GROUP.put("AntDodo|giftToFriendMedalGenerationStatusType", "好友互助");
         GROUP.put("AntDodo|giftToFriendFantasticLevelType", "好友互助");
         GROUP.put("AntDodo|giftToFriendList", "好友互助");
-        GROUP.put("AntOrchard|executeInterval", "任务与种植");
-        GROUP.put("AntOrchard|orchardListTask", "任务与种植");
-        GROUP.put("AntOrchard|AutoAntOrchardTaskList", "任务与种植");
-        GROUP.put("AntOrchard|AntOrchardTaskList", "任务与种植");
-        GROUP.put("AntOrchard|orchardExtraTask", "任务与种植");
-        GROUP.put("AntOrchard|orchardExtraAd", "任务与种植");
-        GROUP.put("AntOrchard|orchardFertilizerPackAd", "任务与种植");
-        GROUP.put("AntOrchard|orchardManureTask", "任务与种植");
-        GROUP.put("AntOrchard|orchardSpreadManure", "任务与种植");
-        GROUP.put("AntOrchard|manureStopThreshold", "任务与种植");
-        GROUP.put("AntOrchard|useBatchSpread", "任务与种植");
-        GROUP.put("AntOrchard|orchardBreakthrough219", "任务与种植");
-        GROUP.put("AntOrchard|orchardSpreadManureSceneList", "任务与种植");
-        GROUP.put("AntOrchard|orchardChangeSeed", "任务与种植");
-        GROUP.put("AntOrchard|orchardAutoHarvest", "任务与种植");
-        GROUP.put("AntOrchard|orchardAutoPlant", "任务与种植");
-        GROUP.put("AntOrchard|orchardRabbitGain", "任务与种植");
-        GROUP.put("AntOrchard|orchardTeamIntimacy", "任务与种植");
-        GROUP.put("AntOrchard|orchardVisitAward", "任务与种植");
-        GROUP.put("AntOrchard|orchardLinkCuisine", "任务与种植");
-        GROUP.put("AntOrchard|orchardLimitedTimeChallenge", "任务与种植");
-        GROUP.put("AntOrchard|orchardSubplotsTask", "任务与种植");
+        // v21180：原「任务与种植」22 项拆为 农场任务(7) / 农场施肥(5) / 种植与活动(10，执行间隔排末尾)
+        GROUP.put("AntOrchard|orchardListTask", "农场任务");
+        GROUP.put("AntOrchard|AutoAntOrchardTaskList", "农场任务");
+        GROUP.put("AntOrchard|AntOrchardTaskList", "农场任务");
+        GROUP.put("AntOrchard|orchardExtraTask", "农场任务");
+        GROUP.put("AntOrchard|orchardExtraAd", "农场任务");
+        GROUP.put("AntOrchard|orchardFertilizerPackAd", "农场任务");
+        GROUP.put("AntOrchard|orchardManureTask", "农场任务");
+        GROUP.put("AntOrchard|orchardSpreadManure", "农场施肥");
+        GROUP.put("AntOrchard|manureStopThreshold", "农场施肥");
+        GROUP.put("AntOrchard|useBatchSpread", "农场施肥");
+        GROUP.put("AntOrchard|spreadMode", "农场施肥");
+        GROUP.put("AntOrchard|orchardSpreadManureSceneList", "农场施肥");
+        GROUP.put("AntOrchard|orchardChangeSeed", "种植与活动");
+        GROUP.put("AntOrchard|orchardAutoHarvest", "种植与活动");
+        GROUP.put("AntOrchard|orchardAutoPlant", "种植与活动");
+        // P9/P10：种子来源、支付宝种子勾选、助农行动
+        GROUP.put("AntOrchard|orchardAutoPlantSeedSource", "种植与活动");
+        GROUP.put("AntOrchard|orchardAutoPlantSeedList", "种植与活动");
+        GROUP.put("AntOrchard|orchardAgriSupport", "种植与活动");
+        GROUP.put("AntOrchard|orchardRabbitGain", "种植与活动");
+        GROUP.put("AntOrchard|orchardTeamIntimacy", "种植与活动");
+        GROUP.put("AntOrchard|orchardVisitAward", "种植与活动");
+        GROUP.put("AntOrchard|orchardLinkCuisine", "种植与活动");
+        GROUP.put("AntOrchard|orchardLimitedTimeChallenge", "种植与活动");
+        GROUP.put("AntOrchard|orchardSubplotsTask", "种植与活动");
+        GROUP.put("AntOrchard|executeInterval", "种植与活动");
         GROUP.put("AntOrchard|orchardDrawListTask", "抽抽乐与乐园");
         GROUP.put("AntOrchard|AutoAntOrchardDrawTaskList", "抽抽乐与乐园");
         GROUP.put("AntOrchard|AntOrchardDrawTaskList", "抽抽乐与乐园");
@@ -280,6 +293,10 @@ public final class FieldGroupMap {
         GROUP.put("AntStall|nextVillage", "任务与建设");
         GROUP.put("AntFarm|earliestMakeSnackTime", "厨房做菜");
         GROUP.put("AntForestV2|collectEnergy", "能量收取|收能量");
+        // P11-B：多线程收能量
+        GROUP.put("AntForestV2|multiThreadCollect", "能量收取|收能量");
+        GROUP.put("AntForestV2|multiThreadCount", "能量收取|收能量");
+        GROUP.put("AntForestV2|findEnergy", "能量收取|收能量");
         GROUP.put("AntForestV2|dontCollectList", "能量收取|收能量");
         GROUP.put("AntForestV2|batchRobEnergy", "能量收取|收能量");
         GROUP.put("AntForestV2|collectWateringBubble", "能量收取|收能量");
@@ -301,7 +318,7 @@ public final class FieldGroupMap {
         GROUP.put("AntForestV2|ForestHuntDraw", "能量收取|额外玩法");
         GROUP.put("AntForestV2|pkEnergy", "能量收取|额外玩法");
         GROUP.put("AntForestV2|energyPvp", "能量收取|额外玩法");
-        GROUP.put("AntForestV2|pvpQuiz", "能量收取|额外玩法");
+        GROUP.put("AntForestV2|pvpQuizMode", "能量收取|额外玩法");
         GROUP.put("AntForestV2|waterFriendType", "好友互动|好友浇水");
         GROUP.put("AntForestV2|waterFriendList", "好友互动|好友浇水");
         GROUP.put("AntForestV2|waterFriendEnergySendChat", "好友互动|好友浇水");
@@ -348,6 +365,8 @@ public final class FieldGroupMap {
         GROUP.put("AntForestV2|robExpandCardLimits", "卡券使用");
         GROUP.put("AntForestV2|vitalityExchangeBenefit", "活力兑换");
         GROUP.put("AntForestV2|vitality_ExchangeBenefitList", "活力兑换");
+        GROUP.put("AntForestV2|vitalitySecKill", "活力兑换");
+        GROUP.put("AntForestV2|vitality_SecKillList", "活力兑换");
         GROUP.put("AntForestV2|AutoAntForestVitalityTaskList", "活力兑换");
         GROUP.put("AntForestV2|AntForestVitalityTaskList", "活力兑换");
         GROUP.put("AntForestV2|collectProp", "其它功能");
@@ -437,11 +456,11 @@ public final class FieldGroupMap {
         GROUP.put("AntFarm|ornamentsDressUpList", "抽抽乐园");
         GROUP.put("AntFarm|chickenDiary", "抽抽乐园");
 
-        ORDER.put("AntMember", new String[]{"会员任务与积分", "芝麻粒与进度", "炼金与金豆", "日常签到", "网商福利金", "黄金票"});
+        ORDER.put("AntMember", new String[]{"会员任务与积分", "芝麻粒与进度", "芝麻树", "赚工分", "炼金与金豆", "日常签到", "网商福利金", "黄金票"});
         ORDER.put("AntSports", new String[]{"步数与行走", "日常任务与互动", "健康岛", "健康岛兑换", "体育游乐记", "芝麻粒游乐记"});
-        ORDER.put("OtherTask", new String[]{"青春特权", "手动任务", "天天赚现金", "稳当当", "好运卡", "视频红包", "动物竞猜", "种花大作战", "其它任务", "本地主题"});
+        ORDER.put("OtherTask", new String[]{"青春特权", "手动任务", "天天赚现金", "稳当当", "动物竞猜", "种花大作战", "其它任务", "实体红包", "本地主题"});
         ORDER.put("AntDodo", new String[]{"物种任务", "卡片与道具", "好友互助"});
-        ORDER.put("AntOrchard", new String[]{"任务与种植", "抽抽乐与乐园", "金豆夺宝"});
+        ORDER.put("AntOrchard", new String[]{"农场任务", "农场施肥", "种植与活动", "抽抽乐与乐园", "金豆夺宝"});
         ORDER.put("AntStall", new String[]{"摆摊与清理", "互助与邀请", "任务与建设"});
         ORDER.put("FriendModel", new String[]{"森林好友清理", "单向好友管理", "自动加好友"});
         ORDER.put("AntForestV2", new String[]{"能量收取", "好友互动", "保护地巡护", "卡券使用", "活力兑换", "其它功能", "运行参数"});
@@ -459,6 +478,8 @@ public final class FieldGroupMap {
         // 森林 → 其它功能：绿植浏览放「无纸阅读」后面；获取能量动态放「装扮保护|开启」前面
         POSITION.put("AntForestV2|marketBrowseTask", new String[]{"readForest", "after"});
         POSITION.put("AntForestV2|fetchEnergyDynamic", new String[]{"dress", "before"});
+        // 农场 → 种植与活动：执行间隔(毫秒)声明在最前，显示时挪到该组末尾（v21180）
+        POSITION.put("AntOrchard|executeInterval", new String[]{"orchardSubplotsTask", "after"});
     }
 
     /** 查询字段的组内位置规则：{锚点字段, before/after}；无则 null。 */

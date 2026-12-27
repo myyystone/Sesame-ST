@@ -96,7 +96,8 @@ public class Status {
         return INSTANCE.ownerUid.equals(current);
     }
 
-    public static Boolean hasFlagToday(String tag) {
+    /** P11-B · 多线路收能量会并发读写，与 flagToday 配合同步，避免重复执行 */
+    public static synchronized Boolean hasFlagToday(String tag) {
         return INSTANCE.flagLogList.contains(tag);
     }
 
@@ -131,7 +132,8 @@ public class Status {
         }
     }
     
-    public static void flagToday(String tag) {
+    /** P11-B · 多线路收能量会并发调用，加锁避免重复写标记 */
+    public static synchronized void flagToday(String tag) {
         if (!hasFlagToday(tag)) {
             INSTANCE.flagLogList.add(tag);
             save();
@@ -207,7 +209,7 @@ public class Status {
         MODULE_FLAG_PREFIXES.put("FriendModel", new String[]{"FriendManage::", "FriendAdd::"});
         MODULE_FLAG_PREFIXES.put("AntFarm", new String[]{"farm::", "antFarm::"});
         MODULE_FLAG_PREFIXES.put("AntOcean", new String[]{"Ocean::"});
-        MODULE_FLAG_PREFIXES.put("AntOrchard", new String[]{"orchard", "spreadManure"});
+        MODULE_FLAG_PREFIXES.put("AntOrchard", new String[]{"orchard", "spreadManure", "AgriSupport::"});
         MODULE_FLAG_PREFIXES.put("AntSports", new String[]{"sport::", "NeverLand::", "WalkPathTheme::"});
         MODULE_FLAG_PREFIXES.put("AntStall", new String[]{"stall::", "antstall::"});
         MODULE_FLAG_PREFIXES.put("AntDodo", new String[]{"dodo::"});

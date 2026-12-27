@@ -1067,12 +1067,16 @@ public class ApplicationHook implements IXposedHookLoadPackage, IXposedHookZygot
                         }
                     }, 2000);
                 }
+                // 只有 load() 成功才挂到全局：先赋值后 load 时，load 抛异常会残留反射成员为 null 的桥，
+                // 后续请求对 null Method invoke 直接 NPE（F 3.9.1 修复）
+                RpcBridge loadingBridge;
                 if (SettingsStore.getNewRpc().getValue()) {
-                    rpcBridge = new NewRpcBridge();
+                    loadingBridge = new NewRpcBridge();
                 } else {
-                    rpcBridge = new OldRpcBridge();
+                    loadingBridge = new OldRpcBridge();
                 }
-                rpcBridge.load();
+                loadingBridge.load();
+                rpcBridge = loadingBridge;
                 rpcVersion = rpcBridge.getVersion();
                 // 抓取支付宝小程序网络请求/响应数据（未开启时后台低频监听，打开开关后自动热装）
                 scheduleMiniHookInstall();
@@ -1215,6 +1219,11 @@ public class ApplicationHook implements IXposedHookLoadPackage, IXposedHookZygot
     }
 
     private static void execHandler() {
+        // 启动/重载/切号后补排活力值 12 点秒杀子任务（stopTask 会清空模型下全部子任务）
+        try {
+            io.github.stone.sesame.model.task.antForest.ForestVitalitySecKill.rearm();
+        } catch (Throwable ignored) {
+        }
         mainTask.startTask(false);
     }
 
@@ -1371,54 +1380,103 @@ public class ApplicationHook implements IXposedHookLoadPackage, IXposedHookZygot
     private static final String RPC_NOT_READY_RESULT = "{}";
 
     public static String requestString(RpcEntity rpcEntity) {
-        if (rpcBridge == null || ModelTask.isCurrentThreadStale()) {
+        RpcBridge bridge = rpcBridge;
+        if (bridge == null || ModelTask.isCurrentThreadStale()) {
             return RPC_NOT_READY_RESULT;
         }
-        return rpcBridge.requestString(rpcEntity, 3, -1);
+        try {
+            return bridge.requestString(rpcEntity, 3, -1);
+        } catch (Throwable t) {
+            Log.error(TAG, "RPC 请求异常（已降级为空结果）:");
+            Log.printStackTrace(TAG, t);
+            return RPC_NOT_READY_RESULT;
+        }
     }
 
     public static String requestString(RpcEntity rpcEntity, int tryCount, int retryInterval) {
-        if (rpcBridge == null || ModelTask.isCurrentThreadStale()) {
+        RpcBridge bridge = rpcBridge;
+        if (bridge == null || ModelTask.isCurrentThreadStale()) {
             return RPC_NOT_READY_RESULT;
         }
-        return rpcBridge.requestString(rpcEntity, tryCount, retryInterval);
+        try {
+            return bridge.requestString(rpcEntity, tryCount, retryInterval);
+        } catch (Throwable t) {
+            Log.error(TAG, "RPC 请求异常（已降级为空结果）:");
+            Log.printStackTrace(TAG, t);
+            return RPC_NOT_READY_RESULT;
+        }
     }
 
     public static String requestString(String method, String data) {
-        if (rpcBridge == null || ModelTask.isCurrentThreadStale()) {
+        RpcBridge bridge = rpcBridge;
+        if (bridge == null || ModelTask.isCurrentThreadStale()) {
             return RPC_NOT_READY_RESULT;
         }
-        return rpcBridge.requestString(method, data);
+        try {
+            return bridge.requestString(method, data);
+        } catch (Throwable t) {
+            Log.error(TAG, "RPC 请求异常（已降级为空结果）:");
+            Log.printStackTrace(TAG, t);
+            return RPC_NOT_READY_RESULT;
+        }
     }
 
     public static String requestString(String method, String data, String relation) {
-        if (rpcBridge == null || ModelTask.isCurrentThreadStale()) {
+        RpcBridge bridge = rpcBridge;
+        if (bridge == null || ModelTask.isCurrentThreadStale()) {
             return RPC_NOT_READY_RESULT;
         }
-        return rpcBridge.requestString(method, data, relation);
+        try {
+            return bridge.requestString(method, data, relation);
+        } catch (Throwable t) {
+            Log.error(TAG, "RPC 请求异常（已降级为空结果）:");
+            Log.printStackTrace(TAG, t);
+            return RPC_NOT_READY_RESULT;
+        }
     }
 
 
     public static String requestString(String method, String data, int tryCount, int retryInterval) {
-        if (rpcBridge == null || ModelTask.isCurrentThreadStale()) {
+        RpcBridge bridge = rpcBridge;
+        if (bridge == null || ModelTask.isCurrentThreadStale()) {
             return RPC_NOT_READY_RESULT;
         }
-        return rpcBridge.requestString(method, data, tryCount, retryInterval);
+        try {
+            return bridge.requestString(method, data, tryCount, retryInterval);
+        } catch (Throwable t) {
+            Log.error(TAG, "RPC 请求异常（已降级为空结果）:");
+            Log.printStackTrace(TAG, t);
+            return RPC_NOT_READY_RESULT;
+        }
     }
 
     public static String requestString(String method, String data, String relation, int tryCount, int retryInterval) {
-        if (rpcBridge == null || ModelTask.isCurrentThreadStale()) {
+        RpcBridge bridge = rpcBridge;
+        if (bridge == null || ModelTask.isCurrentThreadStale()) {
             return RPC_NOT_READY_RESULT;
         }
-        return rpcBridge.requestString(method, data, relation, tryCount, retryInterval);
+        try {
+            return bridge.requestString(method, data, relation, tryCount, retryInterval);
+        } catch (Throwable t) {
+            Log.error(TAG, "RPC 请求异常（已降级为空结果）:");
+            Log.printStackTrace(TAG, t);
+            return RPC_NOT_READY_RESULT;
+        }
     }
 
     /** 原样信封发送（不做字段加工），用于复现手点抓包的真实请求；桥接不支持时返回 null。 */
     public static String requestRawEnvelope(String method, String envelopeJson) {
-        if (rpcBridge == null || ModelTask.isCurrentThreadStale()) {
+        RpcBridge bridge = rpcBridge;
+        if (bridge == null || ModelTask.isCurrentThreadStale()) {
             return null;
         }
-        return rpcBridge.requestRawEnvelope(method, envelopeJson);
+        try {
+            return bridge.requestRawEnvelope(method, envelopeJson);
+        } catch (Throwable t) {
+            Log.error(TAG, "RPC 请求异常（已降级为空结果）:");
+            Log.printStackTrace(TAG, t);
+            return null;
+        }
     }
 
     /** 返回宿主全局上下文，与源项目 getAlipayContext 等价，减少移植代码改动。 */
@@ -1608,46 +1666,100 @@ public class ApplicationHook implements IXposedHookLoadPackage, IXposedHookZygot
 
 
     public static RpcEntity requestObject(RpcEntity rpcEntity) {
-        if (rpcBridge == null || ModelTask.isCurrentThreadStale()) {
+        RpcBridge bridge = rpcBridge;
+        if (bridge == null || ModelTask.isCurrentThreadStale()) {
             return null;
         }
-        return rpcBridge.requestObject(rpcEntity, 3, -1);
+        try {
+            return bridge.requestObject(rpcEntity, 3, -1);
+        } catch (io.github.stone.sesame.data.task.TaskCancelledException t) {
+            throw t;
+        } catch (Throwable t) {
+            Log.error(TAG, "RPC 请求异常（已降级为空实体）:");
+            Log.printStackTrace(TAG, t);
+            return null;
+        }
     }
 
     public static RpcEntity requestObject(RpcEntity rpcEntity, int tryCount, int retryInterval) {
-        if (rpcBridge == null || ModelTask.isCurrentThreadStale()) {
+        RpcBridge bridge = rpcBridge;
+        if (bridge == null || ModelTask.isCurrentThreadStale()) {
             return null;
         }
-        return rpcBridge.requestObject(rpcEntity, tryCount, retryInterval);
+        try {
+            return bridge.requestObject(rpcEntity, tryCount, retryInterval);
+        } catch (io.github.stone.sesame.data.task.TaskCancelledException t) {
+            throw t;
+        } catch (Throwable t) {
+            Log.error(TAG, "RPC 请求异常（已降级为空实体）:");
+            Log.printStackTrace(TAG, t);
+            return null;
+        }
     }
 
     public static RpcEntity requestObject(String method, String data) {
-        if (rpcBridge == null || ModelTask.isCurrentThreadStale()) {
+        RpcBridge bridge = rpcBridge;
+        if (bridge == null || ModelTask.isCurrentThreadStale()) {
             return null;
         }
-        return rpcBridge.requestObject(method, data);
+        try {
+            return bridge.requestObject(method, data);
+        } catch (io.github.stone.sesame.data.task.TaskCancelledException t) {
+            throw t;
+        } catch (Throwable t) {
+            Log.error(TAG, "RPC 请求异常（已降级为空实体）:");
+            Log.printStackTrace(TAG, t);
+            return null;
+        }
     }
 
     public static RpcEntity requestObject(String method, String data, String relation) {
-        if (rpcBridge == null || ModelTask.isCurrentThreadStale()) {
+        RpcBridge bridge = rpcBridge;
+        if (bridge == null || ModelTask.isCurrentThreadStale()) {
             return null;
         }
-        return rpcBridge.requestObject(method, data, relation);
+        try {
+            return bridge.requestObject(method, data, relation);
+        } catch (io.github.stone.sesame.data.task.TaskCancelledException t) {
+            throw t;
+        } catch (Throwable t) {
+            Log.error(TAG, "RPC 请求异常（已降级为空实体）:");
+            Log.printStackTrace(TAG, t);
+            return null;
+        }
     }
 
 
     public static RpcEntity requestObject(String method, String data, int tryCount, int retryInterval) {
-        if (rpcBridge == null || ModelTask.isCurrentThreadStale()) {
+        RpcBridge bridge = rpcBridge;
+        if (bridge == null || ModelTask.isCurrentThreadStale()) {
             return null;
         }
-        return rpcBridge.requestObject(method, data, tryCount, retryInterval);
+        try {
+            return bridge.requestObject(method, data, tryCount, retryInterval);
+        } catch (io.github.stone.sesame.data.task.TaskCancelledException t) {
+            throw t;
+        } catch (Throwable t) {
+            Log.error(TAG, "RPC 请求异常（已降级为空实体）:");
+            Log.printStackTrace(TAG, t);
+            return null;
+        }
     }
 
     public static RpcEntity requestObject(String method, String data, String relation, int tryCount, int retryInterval) {
-        if (rpcBridge == null || ModelTask.isCurrentThreadStale()) {
+        RpcBridge bridge = rpcBridge;
+        if (bridge == null || ModelTask.isCurrentThreadStale()) {
             return null;
         }
-        return rpcBridge.requestObject(method, data, relation, tryCount, retryInterval);
+        try {
+            return bridge.requestObject(method, data, relation, tryCount, retryInterval);
+        } catch (io.github.stone.sesame.data.task.TaskCancelledException t) {
+            throw t;
+        } catch (Throwable t) {
+            Log.error(TAG, "RPC 请求异常（已降级为空实体）:");
+            Log.printStackTrace(TAG, t);
+            return null;
+        }
     }
 
 

@@ -136,6 +136,14 @@ public final class GlobalConfig {
                     }
                     values.put(k, String.valueOf(map.opt(k)));
                 }
+                // v21179（P4）：旧「施肥合并（219保底204）」全局值迁移为「常规施肥方式」
+                String oldSpread = values.remove("AntOrchard|orchardBreakthrough219");
+                if (oldSpread != null) {
+                    if (!values.containsKey("AntOrchard|spreadMode") && "true".equalsIgnoreCase(oldSpread)) {
+                        values.put("AntOrchard|spreadMode", "3");
+                    }
+                    dirty = true;
+                }
                 if (dirty) {
                     writeGlobal();
                 }

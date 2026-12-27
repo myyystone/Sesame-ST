@@ -45,7 +45,9 @@ public final class FieldGroups {
         GROUPS.computeIfAbsent("AntFarm", k -> new ArrayList<>()).add(
             new Group("chicken", "小鸡互动", java.util.Arrays.asList("recallAnimalType","feedAnimal","feedFriendAnimal","feedFriendAnimalList","hireAnimalType","hireAnimalList","sendBackAnimalType","sendBackAnimalWay","sendFriendList","notifyFriendType","notifyFriendList")));
 
-        CHOICE_AS_SWITCH.put("AntForestV2", java.util.Arrays.asList("waterFriendType"));
+        // v21181：浇水 | 动作 不再用「开关+选项」二合一（关=0/开=1 会丢掉已选克数），
+        // 改为普通 5 档弹窗（不浇水/10克/18克/33克/66克），选什么存什么。
+        // CHOICE_AS_SWITCH 机制保留，暂无字段使用。
     }
 
     private FieldGroups() {

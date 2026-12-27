@@ -486,7 +486,7 @@ public class AntDodo extends ModelTask {
                             if (scratchCard.getValue()) {
                                 scratchNewCard(data);
                             }
-                            checkAnimalAndGiftToFriend(animal);
+                            checkAnimalAndGiftToFriend(animal, data.optJSONObject("collectDetail"));
                         }
                     }
                 }
@@ -962,7 +962,7 @@ public class AntDodo extends ModelTask {
             if (scratchCard.getValue()) {
                 scratchNewCard(useResult);
             }
-            checkAnimalAndGiftToFriend(animal);
+            checkAnimalAndGiftToFriend(animal, useResult.optJSONObject("collectDetail"));
             return true;
         } catch (Throwable t) {
             Log.error(TAG, "consumeProp err:");
@@ -985,7 +985,7 @@ public class AntDodo extends ModelTask {
             if (scratchCard.getValue()) {
                 scratchNewCard(useResult);
             }
-            checkAnimalAndGiftToFriend(animal);
+            checkAnimalAndGiftToFriend(animal, useResult.optJSONObject("collectDetail"));
             return true;
         } catch (Throwable th) {
             Log.error(TAG, "consumeProp err:");
@@ -1130,7 +1130,7 @@ public class AntDodo extends ModelTask {
         return "#[" + ecosystem + "]" + name + "[" + FantasticLevel.valueOf(fantasticLevel).nickName() + "]";
     }
 
-    private void checkAnimalAndGiftToFriend(JSONObject animal) {
+    private void checkAnimalAndGiftToFriend(JSONObject animal, JSONObject collectDetail) {
         if (animal == null || !giftToFriend.getValue() || useCollectTimingType.getValue() != TimingType.LAST_DAY) {
             return;
         }
@@ -1140,6 +1140,10 @@ public class AntDodo extends ModelTask {
         }
         try {
             if (!FantasticLevel.MAGIC.name().equals(animal.getString("fantasticLevel"))) {
+                return;
+            }
+            if (countSpecialCard(collectDetail) > 0) {
+                Log.dodo("赠送卡片🦕[" + UserIdMap.getMaskName(targetUserId) + "]" + getAnimalInfo(animal) + "为特典卡，跳过赠送");
                 return;
             }
             String bookId = animal.getString("bookId");
@@ -1156,6 +1160,27 @@ public class AntDodo extends ModelTask {
             Log.error(TAG, "checkAnimalAndGiftToFriend err:");
             Log.printStackTrace(TAG, t);
         }
+    }
+
+    /**
+     * 统计收集详情中特典卡(quality=SPECIAL)数量，旧版响应无cardList字段时返回0
+     */
+    private static int countSpecialCard(JSONObject collectDetail) {
+        if (collectDetail == null) {
+            return 0;
+        }
+        JSONArray cardList = collectDetail.optJSONArray("cardList");
+        if (cardList == null) {
+            return 0;
+        }
+        int specialCount = 0;
+        for (int i = 0; i < cardList.length(); i++) {
+            JSONObject card = cardList.optJSONObject(i);
+            if (card != null && "SPECIAL".equals(card.optString("quality"))) {
+                specialCount++;
+            }
+        }
+        return specialCount;
     }
 
     private String getGiftToFriendTargetUserId() {
@@ -1229,11 +1254,17 @@ public class AntDodo extends ModelTask {
                 if (animalForUser.optInt("star") < star) {
                     continue;
                 }
-                int count = animalForUser.getJSONObject("collectDetail").optInt("count");
+                JSONObject collectDetail = animalForUser.getJSONObject("collectDetail");
+                int count = collectDetail.optInt("count");
                 if (count <= 0) {
                     continue;
                 }
                 JSONObject animal = animalForUser.getJSONObject("animal");
+                int specialCount = countSpecialCard(collectDetail);
+                if (specialCount > 0) {
+                    Log.dodo("赠送卡片🦕[" + UserIdMap.getMaskName(targetUserId) + "]" + getAnimalInfo(animal) + "为特典卡，跳过赠送");
+                    count = Math.max(0, count - specialCount);
+                }
                 for (int j = 0; j < count; j++) {
                     if (!giftToFriend(animal, targetUserId)) {
                         return;

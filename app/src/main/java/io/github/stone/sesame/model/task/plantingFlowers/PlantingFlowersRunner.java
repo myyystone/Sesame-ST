@@ -47,6 +47,10 @@ public final class PlantingFlowersRunner {
      */
     public static void runOnce(boolean autoTask, String manualToken) {
         String who = who();
+        if (PlantingFlowersRpcCall.isStoppedToday()) {
+            Log.sports("种花大作战🌸今日已触发非法访问限制，停止执行#[" + who + "]");
+            return;
+        }
         if (!autoTask) {
             Log.sports("种花大作战🌸「自动任务」开关未开启#[" + who + "]");
             return;

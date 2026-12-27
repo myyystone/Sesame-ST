@@ -1231,7 +1231,14 @@ public class ConfigV2 {
     /** v20805：庄园「大厨任务 | 推荐黑名单」在 GR2.0.4 里字段 code 是空串，修正为 AutoAntFarmChickenChefTaskList，旧值迁移过来 */
     private static String migrateMiscJson(String json) {
         try {
-            if (json == null || json.isEmpty() || !json.contains("\"AntFarm\"")) {
+            if (json == null || json.isEmpty()) {
+                return json;
+            }
+            // v21179（P4）：旧布尔开关「施肥合并（施肥219保底204）」迁移为「常规施肥方式」选择项
+            if (json.contains("\"orchardBreakthrough219\"")) {
+                json = migrateOrchardSpreadMode(json);
+            }
+            if (!json.contains("\"AntFarm\"")) {
                 return json;
             }
             java.util.Map<String, Object> root = JsonUtil.parseObject(json,
@@ -1257,6 +1264,51 @@ public class ConfigV2 {
             }
             if (!farm.containsKey("AutoAntFarmChickenChefTaskList")) {
                 farm.put("AutoAntFarmChickenChefTaskList", emptyKey);
+            }
+            return JsonUtil.toJsonString(root);
+        } catch (Throwable t) {
+            Log.printStackTrace(TAG, t);
+            return json;
+        }
+    }
+
+    /**
+     * v21179：旧字段 orchardBreakthrough219（布尔：施肥合并219保底204）迁移为 spreadMode（Choice：0设置值/1常规200/2超额204/3超额219）。
+     * 旧值 true 且未设置过 spreadMode 时写成 3（超额219），旧键移除。
+     */
+    private static String migrateOrchardSpreadMode(String json) {
+        try {
+            java.util.Map<String, Object> root = JsonUtil.parseObject(json,
+                    new com.fasterxml.jackson.core.type.TypeReference<java.util.Map<String, Object>>() {});
+            if (root == null) {
+                return json;
+            }
+            Object mfmObj = root.get("modelFieldsMap");
+            if (!(mfmObj instanceof java.util.Map)) {
+                return json;
+            }
+            @SuppressWarnings("unchecked")
+            java.util.Map<String, Object> map = (java.util.Map<String, Object>) mfmObj;
+            Object orchardObj = map.get("AntOrchard");
+            if (!(orchardObj instanceof java.util.Map)) {
+                return json;
+            }
+            @SuppressWarnings("unchecked")
+            java.util.Map<String, Object> orchard = (java.util.Map<String, Object>) orchardObj;
+            Object old = orchard.remove("orchardBreakthrough219");
+            if (old == null) {
+                return json;
+            }
+            // 字段在磁盘上的结构是 {"value":..., "default":...}，旧布尔值取内层 value
+            Object oldValue = old;
+            if (old instanceof java.util.Map) {
+                oldValue = ((java.util.Map<?, ?>) old).get("value");
+            }
+            if (!orchard.containsKey("spreadMode") && Boolean.TRUE.equals(oldValue)) {
+                java.util.Map<String, Object> mode = new java.util.LinkedHashMap<>();
+                mode.put("value", 3);
+                mode.put("default", false);
+                orchard.put("spreadMode", mode);
             }
             return JsonUtil.toJsonString(root);
         } catch (Throwable t) {

@@ -1980,6 +1980,13 @@ public class NativeModelConfigActivity extends BaseActivity {
     }
 
     private View choiceRow(final ModelField<?> field, boolean locked) {
+        List<String> options = choiceOptions(field);
+        int selected = parseInt(field.getConfigValue(), 0);
+        // 选项 ≥4 个（v21180）：改成一行「当前值 ›」点开弹窗单选，避免 2~3 排圆点占屏；
+        // ≤3 档仍平铺网格，一眼可见、少点一次。
+        if (options.size() >= 4) {
+            return choiceDialogRow(field, locked, options, selected);
+        }
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(UiKit.dp(this, 16), UiKit.dp(this, 10), UiKit.dp(this, 16), UiKit.dp(this, 10));
@@ -1991,12 +1998,10 @@ public class NativeModelConfigActivity extends BaseActivity {
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         col.addView(line);
 
-        int selected = parseInt(field.getConfigValue(), 0);
         String valueText = field.getConfigValue() == null ? "0" : field.getConfigValue().trim();
 
         // 网格排布：原先横向 RadioGroup 单行会把超出屏幕宽度的选项直接裁掉（如 9 个路线主题只看到 5 个），
         // 改为每行最多 3 个的网格，全部选项可见可点（v21143）。
-        List<String> options = choiceOptions(field);
         LinearLayout grid = new LinearLayout(this);
         grid.setOrientation(LinearLayout.VERTICAL);
         LinearLayout gridRow = null;
@@ -2052,6 +2057,75 @@ public class NativeModelConfigActivity extends BaseActivity {
         }
         col.addView(grid);
         return col;
+    }
+
+    /**
+     * 单选项弹窗行（v21180）：选项 ≥4 个时整行只显示「当前值 ›」，点整行弹窗单选。
+     * choiceAsSwitch 字段（第 0 项=关闭）保留开关：关=0，开=当前动作（点开弹窗选第 1 项起）。
+     */
+    private View choiceDialogRow(final ModelField<?> field, boolean locked, final List<String> options, int selected) {
+        if (selected < 0 || selected >= options.size()) {
+            selected = 0;
+        }
+        final String title = displayFieldTitle(field.getName());
+        final String desc = field.getDescription();
+        if (field.isChoiceAsSwitch()) {
+            LinearLayout col = new LinearLayout(this);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.setPadding(UiKit.dp(this, 16), UiKit.dp(this, 10), UiKit.dp(this, 16), UiKit.dp(this, 10));
+            LinearLayout line = new LinearLayout(this);
+            line.setOrientation(LinearLayout.HORIZONTAL);
+            line.setGravity(Gravity.CENTER_VERTICAL);
+            line.addView(UiKit.titleBlock(this, title, desc),
+                    new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            final Switch sw = new Switch(this);
+            sw.setChecked(selected != 0);
+            sw.setEnabled(!locked);
+            UiKit.styleSwitch(sw, 24, 40);
+            sw.setOnCheckedChangeListener((b, checked) -> {
+                UiKit.styleSwitch(sw, 24, 40);
+                field.setConfigValue(checked ? "1" : "0");
+                markFieldDirty(field);
+                renderFieldsKeepingPosition();
+            });
+            line.addView(sw);
+            col.addView(line);
+            if (selected == 0) {
+                return col;
+            }
+            final int actionSelected = selected;
+            col.addView(UiKit.valueRow(this, "当前动作", "", options.get(selected) + " ›",
+                    locked ? null : () -> showChoicePicker(field, title, options, actionSelected, 1)));
+            return col;
+        }
+        final int current = selected;
+        return UiKit.valueRow(this, title, desc, options.get(selected) + " ›",
+                locked ? null : () -> showChoicePicker(field, title, options, current, 0));
+    }
+
+    /**
+     * 弹窗单选：startIndex=0 列出全部选项；startIndex=1 跳过第 0 项「关闭」（choiceAsSwitch 用开关表达）。
+     * 点选后立即关闭弹窗并刷新字段页。
+     */
+    private void showChoicePicker(final ModelField<?> field, String title, List<String> options,
+                                  int selected, int startIndex) {
+        List<String> labels = new ArrayList<>();
+        for (int i = startIndex; i < options.size(); i++) {
+            labels.add(options.get(i));
+        }
+        if (labels.isEmpty()) {
+            return;
+        }
+        int checked = Math.max(0, Math.min(selected - startIndex, labels.size() - 1));
+        new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setSingleChoiceItems(labels.toArray(new String[0]), checked, (dialog, which) -> {
+                    field.setConfigValue(String.valueOf(which + startIndex));
+                    markFieldDirty(field);
+                    dialog.dismiss();
+                    renderFieldsKeepingPosition();
+                })
+                .show();
     }
 
     /** ChoiceModelField 的 getExpandKey() 是 String[]，旧实现只认 List 导致所有单选项丢失。 */
@@ -2701,6 +2775,15 @@ public class NativeModelConfigActivity extends BaseActivity {
         // 全局选中的 70 个 ID 中，属于该账号的才显示/可编辑。
         if (!globalEdit && field != null && FriendFieldFilter.isFriendField(field.getCode())) {
             Set<String> valid = accountFriendIds();
+            nameById.keySet().retainAll(valid);
+            selSources.keySet().retainAll(valid);
+            checkedIds.retainAll(valid);
+            counts.keySet().retainAll(valid);
+        }
+        // 账号页的「活力值丨秒杀列表」只保留本账号商品清单里有的商品：
+        // 全局选中的编号里，属于本账号清单的才显示/可编辑（账号不该知道自己没有的项）。
+        if (!globalEdit && field != null && "vitality_SecKillList".equals(field.getCode())) {
+            Set<String> valid = ownSecKillSkuIds();
             nameById.keySet().retainAll(valid);
             selSources.keySet().retainAll(valid);
             checkedIds.retainAll(valid);
@@ -4205,7 +4288,32 @@ public class NativeModelConfigActivity extends BaseActivity {
         if (!globalEdit && field != null && FriendFieldFilter.isFriendField(field.getCode())) {
             return FriendFieldFilter.countEffective(field.getValue(), accountFriendIds());
         }
+        if (!globalEdit && field != null && "vitality_SecKillList".equals(field.getCode())) {
+            try {
+                Set<String> own = ownSecKillSkuIds();
+                Object val = field.getValue();
+                int n = 0;
+                if (val instanceof Set) {
+                    for (Object id : (Set<?>) val) {
+                        if (id != null && own.contains(String.valueOf(id))) {
+                            n++;
+                        }
+                    }
+                }
+                return n;
+            } catch (Throwable ignored) {
+            }
+        }
         return countSelected(field);
+    }
+
+    /** 本账号（当前查看账号）活力值商品清单里的商品编号。 */
+    private Set<String> ownSecKillSkuIds() {
+        try {
+            return new java.util.HashSet<>(VitalityBenefitIdMap.getMap().keySet());
+        } catch (Throwable t) {
+            return new java.util.HashSet<>();
+        }
     }
 
     @Override

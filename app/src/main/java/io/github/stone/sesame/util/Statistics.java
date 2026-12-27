@@ -35,7 +35,8 @@ public class Statistics {
         }
     }
 
-    public static void addData(DataType dt, int i) {
+    /** P11-B · 多线路收能量会并发调用，读-改-写必须加锁，否则统计会丢计数 */
+    public static synchronized void addData(DataType dt, int i) {
         ensureCurrentUid();
         Statistics stat = INSTANCE;
         switch (dt) {

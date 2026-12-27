@@ -109,10 +109,10 @@ public class AntOrchard extends ModelTask {
     private SelectModelField AntOrchardDrawTaskList;
     private BooleanModelField orchardSpreadManure;
     private BooleanModelField useBatchSpread;
-    /** 农场施肥停止阈值(0.01%/0.02%/0.03%, 默认 0.01%)：单次施肥进度增量不大于该值即判定到顶停肥 */
+    /** 农场施肥停止阈值(0.01%~0.10%、0% 共 7 档, 默认 0.01%)：单次施肥进度增量不大于该值即判定到顶停肥 */
     private ChoiceModelField manureStopThreshold;
-    /** 施肥合并：主场景先冲道具 219，道具没消耗就降级 204 */
-    private BooleanModelField orchardBreakthrough219;
+    /** 常规施肥方式：0=设置值 1=常规200 2=超额204 3=超额219（仅控制主场景，余额宝按设置值） */
+    private ChoiceModelField spreadMode;
     /** 自动换种：30 元档种到 12 级 30% 后换成 20 元档（队长执行，队员到窗口停施肥） */
     private BooleanModelField orchardChangeSeed;
     private SelectAndCountModelField orchardSpreadManureSceneList;
@@ -142,6 +142,12 @@ public class AntOrchard extends ModelTask {
     private BooleanModelField receiveOrchardGameStay;
     private BooleanModelField orchardAutoHarvest;
     private BooleanModelField orchardAutoPlant;
+    /** P9 · 自动种果树种子来源：0=淘宝途径（沿用 ST 现有规则） 1=支付宝种子（按勾选顺序） */
+    private ChoiceModelField orchardAutoPlantSeedSource;
+    /** P9 · 支付宝种子勾选：仅在来源=支付宝时生效，切换来源不清空 */
+    private SelectModelField orchardAutoPlantSeedList;
+    /** P10 · 百县百品助农行动：开启后替代 ST 原助农流程，避免同轮重复领奖/抽奖 */
+    private BooleanModelField orchardAgriSupport;
     /** 兔子自产肥料：满 50g 才收 */
     private BooleanModelField orchardRabbitGain;
     /** 小队亲密度礼包：50/100/150 三档共 2000g，6 点后领 */
@@ -175,6 +181,14 @@ public class AntOrchard extends ModelTask {
     private boolean breakthrough219TriedThisRun = false;
     /** 施肥合并：道具「快速施肥20次」一次落账次数 */
     private static final int BREAKTHROUGH_219_ITEM_TIMES = 20;
+    /** 常规施肥方式：0=设置值 1=常规200 2=超额204 3=超额219 */
+    private static final int SPREAD_MODE_SETTING = 0;
+    private static final int SPREAD_MODE_200 = 1;
+    private static final int SPREAD_MODE_204 = 2;
+    private static final int SPREAD_MODE_219 = 3;
+    /** 主场景每日标准施肥上限与可配置目标封顶 */
+    private static final int MAIN_DAILY_WATER_LIMIT = 200;
+    private static final int MAIN_SPREAD_TARGET_MAX = 219;
     /** 219 已收工（当日道具已消耗） */
     private static final String FLAG_BREAKTHROUGH_219_DONE = "orchard::breakthrough219Done";
     /** 219 失败（当日不再重试，避免每轮白扣 600g 兑换） */
@@ -229,12 +243,29 @@ public class AntOrchard extends ModelTask {
         modelFields.addField(orchardSpreadManure = new BooleanModelField("orchardSpreadManure", "农场施肥 | 开启", false));
         modelFields.addField(useBatchSpread = new BooleanModelField("useBatchSpread", "一键施肥5次", false));
         modelFields.addField(manureStopThreshold = new ChoiceModelField("manureStopThreshold",
-                "农场施肥 | 停止阈值(1点=0.01%)", 0, new String[]{"0.01%", "0.02%", "0.03%"}));
-        modelFields.addField(orchardBreakthrough219 = new BooleanModelField("orchardBreakthrough219", "施肥合并（施肥219保底204）无视场景设置", false));
+                "农场施肥 | 停止阈值(1点=0.01%)", 0,
+                new String[]{"0.01%", "0.02%", "0.03%", "0.04%", "0.05%", "0.10%", "0%"}));
+        modelFields.addField(spreadMode = new ChoiceModelField("spreadMode", "常规施肥方式", SPREAD_MODE_SETTING,
+                new String[]{"设置值", "常规200", "超额204", "超额219"}));
         modelFields.addField(orchardSpreadManureSceneList = new SelectAndCountModelField("orchardSpreadManureSceneList", "农场施肥 | 场景列表", new LinkedHashMap<>(), AlipayPlantScene::getList, "请填写每日施肥次数"));
         modelFields.addField(orchardChangeSeed = new BooleanModelField("orchardChangeSeed", "自动换种（30换种20）", false));
         modelFields.addField(orchardAutoHarvest = new BooleanModelField("orchardAutoHarvest", "自动收果树 | 开启", false));
         modelFields.addField(orchardAutoPlant = new BooleanModelField("orchardAutoPlant", "自动种果树 | 开启", false));
+        // P9 · 种子来源（Love 1.6.9）：默认淘宝途径，升级后行为与原来一致
+        modelFields.addField(orchardAutoPlantSeedSource = new ChoiceModelField("orchardAutoPlantSeedSource",
+                "自动种果树 | 种子来源", AntOrchardAutoHarvest.SEED_SOURCE_TAOBAO,
+                new String[]{"淘宝途径", "支付宝种子"}));
+        orchardAutoPlantSeedSource.setParentCode("orchardAutoPlant");
+        orchardAutoPlantSeedSource.setDescription("淘宝途径=沿用现有规则(淘宝20-30元档优先，失败回退支付宝)；支付宝种子=按下方勾选顺序取第一个有库存的");
+        modelFields.addField(orchardAutoPlantSeedList = new SelectModelField("orchardAutoPlantSeedList",
+                "自动种果树 | 支付宝种子",
+                new java.util.LinkedHashSet<>(java.util.Arrays.asList("glpg", "xjxl", "hnm", "ynym")),
+                io.github.stone.sesame.entity.AlipayOrchardSeed::getList));
+        orchardAutoPlantSeedList.setParentCode("orchardAutoPlant");
+        orchardAutoPlantSeedList.setDescription("仅「种子来源=支付宝种子」时生效；按勾选顺序种植，切换来源不清空勾选");
+        // P10 · 助农行动（Love 1.6.9）：默认关闭，关闭时仍走 ST 原有助农刮卡领证书
+        modelFields.addField(orchardAgriSupport = new BooleanModelField("orchardAgriSupport", "助农行动（百县百品）", false));
+        orchardAgriSupport.setDescription("开启后改走完整助农链路(查进度→领成就→最多3轮×5次连抽→补领新档位)，不再执行原助农刮卡领证书，避免重复领奖");
         modelFields.addField(orchardRabbitGain = new BooleanModelField("orchardRabbitGain", "兔子肥料 | 满50g 收取", false));
         modelFields.addField(orchardTeamIntimacy = new BooleanModelField("orchardTeamIntimacy", "小队亲密度 | 领取肥料礼包", false));
         modelFields.addField(orchardVisitAward = new BooleanModelField("orchardVisitAward", "回访奖励 | 开启", false));
@@ -242,7 +273,7 @@ public class AntOrchard extends ModelTask {
         modelFields.addField(orchardLimitedTimeChallenge = new BooleanModelField("orchardLimitedTimeChallenge", "限时挑战 | 开启", false));
         modelFields.addField(orchardSubplotsTask = new BooleanModelField("orchardSubplotsTask", "许愿/营地支线 | 开启", false));
         // 农场施肥组：总闸关闭时隐藏其从属项（v21175 对齐 GR：限时挑战为独立开关，不再挂到施肥下）
-        orchardBreakthrough219.setParentCode("orchardSpreadManure");
+        spreadMode.setParentCode("orchardSpreadManure");
         orchardLinkCuisine.setParentCode("orchardSpreadManure");
         manureStopThreshold.setParentCode("orchardSpreadManure");
         useBatchSpread.setParentCode("orchardSpreadManure");
@@ -367,7 +398,7 @@ public class AntOrchard extends ModelTask {
             // 执行施肥逻辑：未开「农场施肥」时不做任何施肥（含施肥合并）
             if (Boolean.TRUE.equals(orchardSpreadManure.getValue())) {
                 orchardSpreadManure();
-            } else if (isSpreadMergeEnabled()) {
+            } else if (isFixedSpreadMode()) {
                 Log.record("施肥合并[农场施肥未开启][跳过]");
             }
 
@@ -381,8 +412,12 @@ public class AntOrchard extends ModelTask {
                 }
             }
 
-            // 助农刮卡领证书（今日施肥>1次且助农活动存在时自动执行，每日一次）
-            supportAgriDrawAndClaim();
+            // 助农：P10 开关开启走新链路，关闭仍走 ST 原有刮卡领证书，两者不叠加
+            if (Boolean.TRUE.equals(orchardAgriSupport.getValue())) {
+                AgriSupport.execute();
+            } else {
+                supportAgriDrawAndClaim();
+            }
 
             // 好友助力
             if (assistFriend.getValue()) {
@@ -654,6 +689,19 @@ public class AntOrchard extends ModelTask {
     }
 
     /**
+     * P9 · 自动种果树种子来源：0=淘宝途径（沿用现有规则） 1=支付宝种子
+     */
+    private int seedSource() {
+        return orchardAutoPlantSeedSource == null
+                ? AntOrchardAutoHarvest.SEED_SOURCE_TAOBAO : orchardAutoPlantSeedSource.getValue();
+    }
+
+    /** P9 · 支付宝种子勾选集合 */
+    private java.util.Set<String> selectedSeeds() {
+        return orchardAutoPlantSeedList == null ? null : orchardAutoPlantSeedList.getValue();
+    }
+
+    /**
      * 自动换种是否开启（单开关，默认关；目标档位固定 10-20 元档）
      */
     private boolean changeSeedEnabled() {
@@ -661,19 +709,54 @@ public class AntOrchard extends ModelTask {
     }
 
     /**
-     * 施肥合并 219 是否开启：主场景先冲道具 219，道具没成再降级 204
+     * 常规施肥方式（设置值/常规200/超额204/超额219），仅用于常规/主场景
      */
-    private boolean isSpreadMergeEnabled() {
-        return Boolean.TRUE.equals(orchardBreakthrough219.getValue());
+    private int spreadModeValue() {
+        try {
+            Integer mode = spreadMode == null ? null : spreadMode.getValue();
+            return mode == null ? SPREAD_MODE_SETTING : mode;
+        } catch (Throwable t) {
+            return SPREAD_MODE_SETTING;
+        }
+    }
+
+    /**
+     * 常规施肥方式选择固定档位（常规200/超额204/超额219）时，主场景自动纳入施肥、不要求场景设置
+     */
+    private boolean isFixedSpreadMode() {
+        return spreadModeValue() != SPREAD_MODE_SETTING;
+    }
+
+    /**
+     * 主场景施满目标次数：固定档位直接取 200/204/219，设置值取主场景配置次数并按 219 封顶。
+     * 设置值模式未配置主场景或次数无效时返回 -1。
+     */
+    private int mainSpreadTarget() {
+        int mode = spreadModeValue();
+        if (mode == SPREAD_MODE_200) {
+            return 200;
+        }
+        if (mode == SPREAD_MODE_204) {
+            return 204;
+        }
+        if (mode == SPREAD_MODE_219) {
+            return 219;
+        }
+        Integer limit = orchardSpreadManureSceneList == null ? null : orchardSpreadManureSceneList.get("main");
+        if (limit == null || limit <= 0) {
+            return -1;
+        }
+        return Math.min(limit, MAIN_SPREAD_TARGET_MAX);
     }
 
     /**
      * 219 道具模式是否应为道具保留最后 1 次施肥。
-     * 条件：开关已开、当日道具尚未使用、主账号剩余次数 <= 1（含 0）。
+     * 条件：主场景目标 > 204（需要道具20次）、当日道具尚未使用/未失败、主账号剩余次数 <= 1（含 0）。
      * 查询失败按「不让路」处理，不因一次 RPC 异常改变策略。
      */
     private boolean reserveLastWateringFor219() {
-        if (!isSpreadMergeEnabled() || Status.hasFlagToday(FLAG_BREAKTHROUGH_219_DONE)) {
+        if (mainSpreadTarget() <= 204 || Status.hasFlagToday(FLAG_BREAKTHROUGH_219_DONE)
+                || Status.hasFlagToday(FLAG_219_FAILED_TODAY)) {
             return false;
         }
         try {
@@ -1126,7 +1209,8 @@ public class AntOrchard extends ModelTask {
                 Toast.show("芭芭农场果树似乎可以兑换了！");
                 // 自动收果树(收获逻辑不变), 开启自动种果树时收获后读取种子列表默认种第一个
                 if (orchardAutoHarvest.getValue()) {
-                    AntOrchardAutoHarvest.harvest(orchardAutoPlant.getValue(), changeSeedEnabled());
+                    AntOrchardAutoHarvest.harvest(orchardAutoPlant.getValue(), seedSource(),
+                            selectedSeeds(), changeSeedEnabled());
                 }
             } else if (seedStage == null) {
                 // 空地（含刚收获完）：组队模式下树归队伍，个人读不到种植信息，贸然下种会与队伍冲突
@@ -1134,7 +1218,7 @@ public class AntOrchard extends ModelTask {
                     Log.orchard("芭芭农场🌱种植[组队无个人信息][跳过]");
                 } else if (Boolean.TRUE.equals(orchardAutoPlant.getValue())) {
                     Log.orchard("芭芭农场🌱种植[当前未种][补种]");
-                    AntOrchardAutoHarvest.autoPlant(changeSeedEnabled());
+                    AntOrchardAutoHarvest.autoPlant(seedSource(), selectedSeeds(), changeSeedEnabled());
                 }
             }
             // 更新施肥进度
@@ -1162,7 +1246,7 @@ public class AntOrchard extends ModelTask {
                 for (PlantScene scene : PlantScene.getEntries()) {
                     // 合并模式主场景自动纳入：不要求勾选场景、不要求填次数
                     boolean sceneSelected = orchardSpreadManureSceneList.contains(scene.name())
-                            || (isSpreadMergeEnabled() && scene == PlantScene.main);
+                            || (isFixedSpreadMode() && scene == PlantScene.main);
                     if (enableSceneList.contains(scene.name()) && sceneSelected) {
                         // 切换场景
                         if (!switchPlantScene(scene)) {
@@ -1388,48 +1472,81 @@ public class AntOrchard extends ModelTask {
                 }
                 seedChangedBeforeSpread = tryChangeSeed("浇前");
             }
-            // 施肥合并 219：剩最后 1 次（已施 199）时先试道具 20 连，道具没消耗就降级走一键5次补到 204
-            if (scene == PlantScene.main && isSpreadMergeEnabled()) {
-                if (Status.hasFlagToday(FLAG_BREAKTHROUGH_219_DONE)) {
-                    spreadStopReason = "合并今日已到顶(219 已收工)";
-                    return false;
-                }
-                if (lastMainLeftTimes <= 0 && !Status.hasFlagToday(FLAG_219_FAILED_TODAY)
-                        && !Status.hasFlagToday("orchard219::exhausted")) {
-                    // 次数已满：道具 20 次同样占日限额，必被 WateringTimeLimitError 拒，属正常收工
-                    Status.flagToday("orchard219::exhausted");
-                    Log.orchard("芭芭农场🎯突破[今日浇水次数已满][219/204本轮未触发][正常收工]");
-                }
-                if (lastMainLeftTimes == 1 && !breakthrough219TriedThisRun
-                        && !Status.hasFlagToday(FLAG_219_FAILED_TODAY)) {
-                    breakthrough219TriedThisRun = true;
-                    int progressBefore = fertilizerProgress;
-                    int itemCount = OrchardBreakthrough.breakthrough219();
-                    if (itemCount > 0) {
-                        int counted = itemCount >= 2 ? Math.min(itemCount, BREAKTHROUGH_219_ITEM_TIMES) : BREAKTHROUGH_219_ITEM_TIMES;
-                        int mainBase = Math.min(200 - lastMainLeftTimes, 199);
-                        int total = mainBase + counted;
-                        int deltaPoint = progressBefore > 0 ? fertilizerProgress - progressBefore : -1;
-                        String progressTag = deltaPoint < 0 ? "" : deltaPoint > 0
-                                ? "[进度+" + formatPercent(deltaPoint) + "]" : "[进度未涨]";
-                        Status.flagToday(FLAG_BREAKTHROUGH_219_DONE);
-                        Log.orchard("芭芭农场🎯突破[施" + total + "次][主施" + mainBase
-                                + "][道具" + counted + "][今日到顶]" + progressTag);
-                        spreadStopReason = "合并今日已到顶(219 完成)";
+            String sceneName = scene.name();
+            int mainTarget = -1;
+            int mainUsed = 0;
+            if (scene == PlantScene.main) {
+                mainUsed = Math.max(0, MAIN_DAILY_WATER_LIMIT - lastMainLeftTimes);
+                mainTarget = mainSpreadTarget();
+                // 施满超过 200：目标 205-219 在剩余 20 次窗口内先走道具20连，失败后按 204 兜底
+                if (mainTarget > 204) {
+                    if (Status.hasFlagToday(FLAG_BREAKTHROUGH_219_DONE)) {
+                        spreadStopReason = "施满今日已到顶(" + mainTarget + " 已收工)";
                         return false;
                     }
-                    // 道具未消耗（兑换失败/watering 被拦）：落当日失败标记，避免每轮都白扣 600g
-                    Status.flagToday(FLAG_219_FAILED_TODAY);
-                    Log.orchard("芭芭农场🎯突破[道具未消耗][219未成][改走一键5次补到204]");
+                    if (mainUsed >= mainTarget - BREAKTHROUGH_219_ITEM_TIMES && mainUsed < MAIN_DAILY_WATER_LIMIT
+                            && !breakthrough219TriedThisRun && !Status.hasFlagToday(FLAG_219_FAILED_TODAY)) {
+                        breakthrough219TriedThisRun = true;
+                        int progressBefore = fertilizerProgress;
+                        int itemCount = OrchardBreakthrough.breakthrough219();
+                        if (itemCount > 0) {
+                            int counted = itemCount >= 2 ? Math.min(itemCount, BREAKTHROUGH_219_ITEM_TIMES) : BREAKTHROUGH_219_ITEM_TIMES;
+                            int mainBase = Math.min(mainUsed, MAIN_DAILY_WATER_LIMIT - 1);
+                            int total = mainBase + counted;
+                            int deltaPoint = progressBefore > 0 ? fertilizerProgress - progressBefore : -1;
+                            String progressTag = deltaPoint < 0 ? "" : deltaPoint > 0
+                                    ? "[进度+" + formatPercent(deltaPoint) + "]" : "[进度未涨]";
+                            Status.flagToday(FLAG_BREAKTHROUGH_219_DONE);
+                            Log.orchard("芭芭农场🎯突破[施" + total + "次][主施" + mainBase
+                                    + "][道具" + counted + "][今日到顶]" + progressTag);
+                            spreadStopReason = "施满今日已到顶(" + total + " 完成)";
+                            return false;
+                        }
+                        // 道具未消耗（兑换失败/watering 被拦）：落当日失败标记，避免每轮都白扣 600g
+                        Status.flagToday(FLAG_219_FAILED_TODAY);
+                        Log.orchard("芭芭农场🎯突破[道具未消耗][施满" + mainTarget + "未成][改走一键5次补到204]");
+                    }
                 }
             }
-            String sceneName = scene.name();
             String wua = getWua();
             // 一键施肥5次需要 5 倍肥料；余额只够单次时退回单次施肥，避免服务端「肥料不够」报错
-            // 219 降级 204 那一步必须批量（单次只能到 200），不受「一键施肥5次」开关影响
-            boolean batch = Boolean.TRUE.equals(useBatchSpread.getValue())
-                    || (isSpreadMergeEnabled() && scene == PlantScene.main
-                    && Status.hasFlagToday(FLAG_219_FAILED_TODAY));
+            // 超过 200 的收尾步骤必须批量：201-204 用一键5次收尾，205-219 用道具20连收尾
+            boolean batch;
+            if (scene == PlantScene.main) {
+                boolean useBatch = Boolean.TRUE.equals(useBatchSpread.getValue());
+                int batchTarget = mainTarget;
+                if (mainTarget > 204 && Status.hasFlagToday(FLAG_219_FAILED_TODAY)) {
+                    batchTarget = 204;
+                }
+                // 可施肥次数>5且未进入突破200收尾窗口时，按5次施肥；否则单次补齐，避免超目标
+                boolean normalBatch = useBatch && lastMainLeftTimes > 5 && batchTarget - mainUsed > 5;
+                // 接近突破触发点时停止批量，避免5次步进越过目标-20/目标-5/199触发点
+                int triggerPoint = -1;
+                if (mainTarget > 204) {
+                    triggerPoint = Status.hasFlagToday(FLAG_219_FAILED_TODAY)
+                            ? MAIN_DAILY_WATER_LIMIT - 1
+                            : mainTarget - BREAKTHROUGH_219_ITEM_TIMES;
+                } else if (mainTarget > MAIN_DAILY_WATER_LIMIT) {
+                    triggerPoint = mainTarget - 5;
+                }
+                if (normalBatch && triggerPoint > 0 && mainUsed < triggerPoint && mainUsed + 5 > triggerPoint) {
+                    normalBatch = false;
+                }
+                if (mainTarget > 204) {
+                    if (Status.hasFlagToday(FLAG_219_FAILED_TODAY)) {
+                        batch = mainUsed >= MAIN_DAILY_WATER_LIMIT - 1 || normalBatch;
+                    } else {
+                        batch = normalBatch;
+                    }
+                } else if (mainTarget > MAIN_DAILY_WATER_LIMIT) {
+                    // 201-204：目标前 5 次窗口强制一键施肥5次，其余满足条件时按5次施肥
+                    batch = mainUsed >= mainTarget - 5 || normalBatch;
+                } else {
+                    batch = normalBatch;
+                }
+            } else {
+                batch = Boolean.TRUE.equals(useBatchSpread.getValue());
+            }
             if (batch && scene == PlantScene.main && lastMainHappyPoint >= 0
                     && lastMainHappyPoint < lastMainWateringCost * 5) {
                 batch = false;
@@ -1479,6 +1596,8 @@ public class AntOrchard extends ModelTask {
                     }
                 }
                 int delta = newProgress - fertilizerProgress;
+                // 一键5次时按「进度÷5」折算单次再与阈值比较（Love 1.6.9）
+                double perStep = delta / (double) (batch ? 5 : 1);
                 String levelText = (stageLevel != null && stageMaxLevel != null)
                         ? " (等级" + stageLevel + "/" + stageMaxLevel + ")" : "";
                 // 跨等级/首次施肥等场景进度会回退成负数，负数直接忽略，不输出
@@ -1490,7 +1609,8 @@ public class AntOrchard extends ModelTask {
                     Log.orchard("芭芭农场🌳" + scene.nickname() + "施肥#消耗[" + cost + "g]" + levelText);
                 }
                 // 切种后进度基线已重置，不按旧基线判风控；delta 为负也不判（跨场景/基线过期）
-                if (!seedChangedBeforeSpread && delta >= 0 && delta <= stopThresholdPoint()) {
+                // 阈值选 0% 时 perStep <= 0 仅进度完全不涨才停
+                if (!seedChangedBeforeSpread && delta >= 0 && perStep <= stopThresholdPoint()) {
                     Log.record("施肥只加" + formatPercent(delta) + "进度今日停止施肥！");
                     spreadStopReason = "进度只+" + formatPercent(delta);
                     Status.flagToday("spreadManureLimit:" + sceneName, userId);
@@ -1603,13 +1723,33 @@ public class AntOrchard extends ModelTask {
     }
 
     /**
-     * 停止阈值（0.01% 单位）：0.01%→1、0.02%→2、0.03%→3；未配置按 1 点。
-     * 与上游 2.1.4 的 stopThresholdPoint 口径一致。
+     * 停止阈值（0.01% 单位）：0.01%→1、0.02%→2、0.03%→3、0.04%→4、0.05%→5、0.10%→10、0%→0；未配置按 1 点。
+     * 前 3 档沿用 2.1.4 的索引口径（默认 0.01% 保持升级前行为），后 4 档来自 GR 2.1.5 / Love 1.6.9。
      */
     private int stopThresholdPoint() {
         try {
             Integer idx = manureStopThreshold == null ? null : manureStopThreshold.getValue();
-            return idx == null ? 1 : Math.max(1, idx + 1);
+            if (idx == null) {
+                return 1;
+            }
+            switch (idx) {
+                case 0:
+                    return 1;
+                case 1:
+                    return 2;
+                case 2:
+                    return 3;
+                case 3:
+                    return 4;
+                case 4:
+                    return 5;
+                case 5:
+                    return 10;
+                case 6:
+                    return 0;
+                default:
+                    return 1;
+            }
         } catch (Throwable t) {
             return 1;
         }
@@ -1666,19 +1806,16 @@ public class AntOrchard extends ModelTask {
         }
 
         Integer limit = orchardSpreadManureSceneList.get(scene.name());
-        // 合并模式主场景不要求填次数，占位取 200，真实终点由 219/204 策略决定
-        boolean autoMain = isSpreadMergeEnabled() && scene == PlantScene.main;
+        // 固定常规施肥档位主场景不要求填次数，目标由 常规施肥方式 决定；余额宝场景仍按设置值
+        boolean autoMain = isFixedSpreadMode() && scene == PlantScene.main;
         if (limit == null && !autoMain) {
             return false;
-        }
-        if (autoMain) {
-            limit = 200;
         }
 
         try {
             switch (scene) {
                 case main:
-                    // 主场景施肥检查
+                    // 主场景施肥检查：每次施肥前先查询今日已施肥次数
                     JSONObject mainAccount = new JSONObject(AntOrchardRpcCall.orchardSyncIndex());
                     if (!MessageUtil.checkResultCode(TAG, mainAccount)) {
                         return false;
@@ -1691,16 +1828,33 @@ public class AntOrchard extends ModelTask {
                     lastMainWateringCost = wateringCost;
                     lastMainLeftTimes = leftTimes;
 
+                    int target = mainSpreadTarget();
+                    if (target <= 0) {
+                        return false;
+                    }
+                    int used = MAIN_DAILY_WATER_LIMIT - leftTimes;
+                    int effectiveTarget = target;
+                    // 205-219 道具阶段失败或窗口已过，退回 204 收尾
+                    if (target > 204 && Status.hasFlagToday(FLAG_219_FAILED_TODAY)) {
+                        effectiveTarget = 204;
+                    }
+                    if (target > 204 && !Status.hasFlagToday(FLAG_BREAKTHROUGH_219_DONE) && used >= MAIN_DAILY_WATER_LIMIT) {
+                        if (!Status.hasFlagToday(FLAG_219_FAILED_TODAY)) {
+                            Status.flagToday(FLAG_219_FAILED_TODAY);
+                            Log.orchard("芭芭农场🎯突破[施满" + target + "无法达成][退回204]");
+                            effectiveTarget = 204;
+                        }
+                    }
                     if (happyPoint < wateringCost) {
                         spreadStopReason = "肥料不足[" + happyPoint + "/" + wateringCost + "g]";
                         return false;
                     }
-                    if (leftTimes <= 0) {
-                        spreadStopReason = "今日施肥次数已用完";
+                    if (used >= effectiveTarget) {
+                        spreadStopReason = "达设定次数[" + used + "/" + effectiveTarget + "]";
                         return false;
                     }
-                    if ((200 - leftTimes) >= limit) {
-                        spreadStopReason = "达设定次数[" + (200 - leftTimes) + "/" + limit + "]";
+                    if (leftTimes <= 0) {
+                        spreadStopReason = "今日施肥次数已用完";
                         return false;
                     }
                     return true;

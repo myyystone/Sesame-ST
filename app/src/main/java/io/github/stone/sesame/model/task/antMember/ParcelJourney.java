@@ -40,6 +40,15 @@ public class ParcelJourney extends ModelTask {
     private static final String RPC_QUERY_POINT_ACCOUNT = "alipay.mobile.logisticsinteraction.account.queryPointAccount";
     private static final String RPC_LIST = "alipay.promoprod.task.listQuery";
     private static final String RPC_TRIGGER = "alipay.promoprod.applet.trigger";
+    /** 应用级触发接口（GUIDE 类任务用，与 RPC_TRIGGER 同一方法名，2026-12-27 P14 按 love 1.6.9 补） */
+    private static final String RPC_APPLET_TRIGGER = "alipay.promoprod.applet.trigger";
+    /** 「裹力橙领取提醒」消息订阅的 ownerId 与三个权益实体（love 1.6.9 抓包值） */
+    private static final String LIFEMSG_OWNER_ID = "2021001102660294";
+    private static final String[] WELFARE_ENTITY_IDS = new String[]{
+            "3f27deb7b8dc4fbb8542a39e619df9ff",
+            "656566863ad547d6b4d76f54ffb560dc",
+            "57bd4254b91344fbb10e40518bf509bb"
+    };
 
     private static final String FLAG_DONE = "ParcelJourney::done";
 
@@ -60,6 +69,9 @@ public class ParcelJourney extends ModelTask {
     private int infoDone;
     private int infoBeans;
     private boolean listQueryOk;
+    /** 包裹游历里尚未完成的任务标题/taskCode，用于跨任务中心对照补全（P14） */
+    private final java.util.Set<String> unfinishedTitles = new java.util.HashSet<>();
+    private final java.util.Set<String> unfinishedCodes = new java.util.HashSet<>();
 
 
     @Override
@@ -113,10 +125,14 @@ public class ParcelJourney extends ModelTask {
             infoDone = 0;
             infoBeans = 0;
             listQueryOk = false;
+            unfinishedTitles.clear();
+            unfinishedCodes.clear();
             int balanceBefore = queryPointBalance();
             // 先完成任务（奖品为「非直塞-裹力橙，needClaim=是」，完成后进入 parcelMap 待领池），
             // 再统一调 receiveAllRewards 一次性把包裹奖励与本次新产出的裹力橙全部领走。
             boolean promo = doPromoTasks();
+            // 对照同类任务中心（我的快递推荐/普通任务）补全同一任务
+            promo |= doCrossCenterTasks();
             boolean receive = claimAllRewardsAfterTasks(promo);
             int remainingPending = queryPendingTaskRewardAmount();
             int balanceAfter = queryPointBalance();
@@ -242,6 +258,28 @@ public class ParcelJourney extends ModelTask {
             Log.i("包裹游历📦[攒芝麻粒]没有任务");
             return false;
         }
+        // 先处理「裹力橙领取提醒」：需要先订阅我的快递消息，再报名/发奖
+        boolean needWelfareSubscribe = false;
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject t = list.optJSONObject(i);
+            if (t == null) {
+                continue;
+            }
+            int cur = t.optInt("periodCurrentCompleteNum");
+            int tot = t.optInt("periodTotalCompleteNum");
+            if (tot > 0 && cur >= tot) {
+                continue;
+            }
+            JSONObject d = taskDetail(t);
+            String tc = d == null ? "" : d.optString("taskCode", "");
+            if ("SUBSCRIBE_WELFARE_MSG_PUSH".equals(tc)) {
+                needWelfareSubscribe = true;
+                break;
+            }
+        }
+        if (needWelfareSubscribe) {
+            ensureWelfareSubscribed();
+        }
         int scanned = 0;
         int attempted = 0;
         int done = 0;
@@ -273,42 +311,315 @@ public class ParcelJourney extends ModelTask {
             if (appletId.isEmpty()) {
                 continue;
             }
-            // 只做「直塞」任务：immediateClaim=true 且 sendCampTriggerType=USER_TRIGGER。
-            // 其余（EVENT_TRIGGER / immediateClaim=false）要真实浏览或行为，send 会被服务端拒：
-            // [10000005]参数错误, promoprod不允许完成事件规则任务
-            if (!"USER_TRIGGER".equals(task.optString("sendCampTriggerType")) || !isImmediateClaim(task)) {
-                Log.i("包裹游历📦[攒芝麻粒]跳过[" + title + "] 需真实浏览/行为（事件规则任务）");
-                continue;
+            // 记录未完成任务标题/taskCode，供跨任务中心对照补全
+            JSONObject detail = taskDetail(task);
+            String taskCode = detail == null ? "" : detail.optString("taskCode", "");
+            if (!title.isEmpty()) {
+                unfinishedTitles.add(title);
             }
+            if (!taskCode.isEmpty()) {
+                unfinishedCodes.add(taskCode);
+            }
+            // 参考同类任务完成方式：所有未完成任务统一走 报名(signup) + 发奖(send)，
+            // 浏览类任务等待 browseSeconds，事件类任务也尝试提交并记录服务端返回
             infoDirect++;
             attempted++;
-            // 先直接发奖（可能之前已报名），发不出去再走 报名 + 发奖
-            if (trigger(appletId, "send")) {
-                done++;
-                infoBeans += rewardOf(task);
-                Log.member("包裹游历📦[攒芝麻粒][" + title + "]#成功(补发)");
-                continue;
-            }
-            if (!canAccess) {
-                Log.i("包裹游历📦[攒芝麻粒][" + title + "]今日报名次数已用完#未成功");
-                continue;
-            }
-            if (trigger(appletId, "signup")) {
-                TimeUtil.sleep(STAGE_INTERVAL);
+            boolean triggerTypeEvent = "EVENT_TRIGGER".equals(task.optString("sendCampTriggerType"));
+            String processStatus = task.optString("taskProcessStatus", "");
+            JSONObject tBase = task.optJSONObject("taskBaseInfo");
+            String taskAppletId = tBase == null ? "" : tBase.optString("appletId", "");
+            boolean success = false;
+            if (!canAccess || !processStatus.isEmpty() && !"NONE_SIGNUP".equals(processStatus)) {
+                // 已有报名记录/可直接补发时先尝试直接发奖
                 if (trigger(appletId, "send")) {
-                    done++;
-                    infoBeans += rewardOf(task);
-                    Log.member("包裹游历📦[攒芝麻粒][" + title + "]#成功");
-                    continue;
+                    success = true;
+                    Log.member("包裹游历📦[攒芝麻粒][" + title + "]#成功(补发)");
                 }
             }
-            Log.i("包裹游历📦[攒芝麻粒][" + title + "]#未成功");
+            if (!success && canAccess) {
+                boolean signed = trigger(appletId, "signup");
+                if (signed) {
+                    int browseSeconds = detail == null ? 0 : detail.optInt("browseSeconds", 0);
+                    boolean browseTask = detail != null && "BROWSE_TASK".equals(detail.optString("taskType", ""));
+                    long wait = STAGE_INTERVAL;
+                    if (browseTask || browseSeconds > 0) {
+                        wait += Math.max(browseSeconds, 1) * 1000L;
+                    } else if (triggerTypeEvent) {
+                        wait += 600L;
+                    }
+                    TimeUtil.sleep(wait);
+                    if (trigger(appletId, "send")) {
+                        success = true;
+                        Log.member("包裹游历📦[攒芝麻粒][" + title + "]#成功"
+                                + (triggerTypeEvent ? "(事件任务)" : browseTask ? "(浏览任务)" : ""));
+                    }
+                } else {
+                    Log.i("包裹游历📦[攒芝麻粒][" + title + "]#报名未成功(可能今日报名次数已用完)");
+                }
+            }
+            // 页面「裹力橙领取提醒」「去鲸探祈福喂鱼攒好运」走 applet.trigger 通道补一次
+            if (!success && !taskAppletId.isEmpty()
+                    && ("SUBSCRIBE_WELFARE_MSG_PUSH".equals(taskCode)
+                    || "qujingtanqifuweiyuzanhaoyun".equals(taskCode))) {
+                if (appletTrigger(taskAppletId, "signup")) {
+                    TimeUtil.sleep(700L);
+                }
+                if (appletTrigger(taskAppletId, "send")) {
+                    success = true;
+                    Log.member("包裹游历📦[攒芝麻粒][" + title + "]#成功(应用触发)");
+                } else {
+                    Log.i("包裹游历📦[攒芝麻粒][" + title + "]#事件触发未完成"
+                            + ("SUBSCRIBE_WELFARE_MSG_PUSH".equals(taskCode) ? "（需订阅消息提醒）" : "（需在目标小程序内完成对应行为）"));
+                }
+            }
+            if (success) {
+                done++;
+                infoBeans += rewardOf(task);
+            } else {
+                // 已报名但 send 暂未成功：下轮仍会作为未完成任务继续补发
+                Log.i("包裹游历📦[攒芝麻粒][" + title + "]#未成功"
+                        + (triggerTypeEvent ? "（事件规则任务，需真实完成对应行为）" : ""));
+            }
         }
         infoScanned = scanned;
         infoAttempted = attempted;
         infoDone = done;
         Log.i("包裹游历📦[攒芝麻粒]本轮扫描 " + scanned + " 个任务，可做 " + attempted + " 个，成功 " + done + " 个");
         return done > 0;
+    }
+
+    /** 解析任务 TASK_MORPHO_DETAIL（没有则返回 taskMaterial） */
+    private static JSONObject taskDetail(JSONObject task) {
+        if (task == null) {
+            return null;
+        }
+        JSONObject ext = task.optJSONObject("taskExtProps");
+        String detail = ext == null ? "" : ext.optString("TASK_MORPHO_DETAIL", "");
+        if (!detail.isEmpty()) {
+            try {
+                return new JSONObject(detail);
+            } catch (JSONException ignored) {
+            }
+        }
+        return task.optJSONObject("taskMaterial");
+    }
+
+    /**
+     * 对照「我的快递」推荐/普通任务中心：若其中存在与包裹游历未完成任务相同的任务，
+     * 参考同类任务完成方式（signup + send）尝试补全。
+     */
+    private boolean doCrossCenterTasks() {
+        boolean any = false;
+        any |= tryCrossCenter("推荐任务", AntMemberRpcCall.queryRecommendTask(),
+                "MZVPQ0DScvD6NjaPJzk8iCCWtq%2FRt4kh");
+        any |= tryCrossCenter("普通任务", AntMemberRpcCall.queryOrdinaryTask(),
+                "MZVPQ0DScvD6NjaPJzk8iNRgSSvWpCuA");
+        return any;
+    }
+
+    private boolean tryCrossCenter(String centerName, String listRaw, String taskCenInfo) {
+        if (unfinishedTitles.isEmpty() && unfinishedCodes.isEmpty()) {
+            return false;
+        }
+        JSONObject response = rawToJson(listRaw);
+        JSONArray list = response == null ? null : response.optJSONArray("taskDetailList");
+        if (list == null || list.length() == 0) {
+            return false;
+        }
+        boolean any = false;
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject task = list.optJSONObject(i);
+            if (task == null) {
+                continue;
+            }
+            String title = taskTitle(task);
+            JSONObject material = task.optJSONObject("taskMaterial");
+            String code = material == null ? "" : material.optString("taskCode", "");
+            if (code.isEmpty()) {
+                JSONObject detail = taskDetail(task);
+                code = detail == null ? "" : detail.optString("taskCode", "");
+            }
+            boolean matched = unfinishedTitles.contains(title)
+                    || !code.isEmpty() && unfinishedCodes.contains(code);
+            if (!matched) {
+                continue;
+            }
+            String status = task.optString("taskProcessStatus", "");
+            if ("RECEIVE_SUCCESS".equals(status)) {
+                continue;
+            }
+            if ("EVENT_TRIGGER".equals(task.optString("sendCampTriggerType"))) {
+                Log.i("包裹游历📦[" + centerName + "对照][" + title + "]为事件规则任务，暂不可自动补全");
+                continue;
+            }
+            JSONObject base = task.optJSONObject("taskBaseInfo");
+            String appletId = base == null ? "" : base.optString("appletId", "");
+            if (appletId.isEmpty()) {
+                appletId = task.optString("taskId", "");
+            }
+            if (appletId.isEmpty()) {
+                continue;
+            }
+            boolean ok;
+            if (!task.optBoolean("canAccess", true) && !"NONE_SIGNUP".equals(status)) {
+                ok = triggerWithCen(appletId, "send", taskCenInfo);
+            } else {
+                boolean signed = triggerWithCen(appletId, "signup", taskCenInfo);
+                ok = false;
+                if (signed) {
+                    TimeUtil.sleep(STAGE_INTERVAL);
+                    ok = triggerWithCen(appletId, "send", taskCenInfo);
+                }
+            }
+            if (ok) {
+                any = true;
+                Log.member("包裹游历📦[" + centerName + "对照][" + title + "]#补全成功");
+            } else {
+                Log.i("包裹游历📦[" + centerName + "对照][" + title + "]#未成功");
+            }
+        }
+        return any;
+    }
+
+    private static JSONObject rawToJson(String raw) {
+        if (raw == null || raw.isEmpty()) {
+            return null;
+        }
+        try {
+            return new JSONObject(raw);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private boolean triggerWithCen(String appletId, String stageCode, String taskCenInfo) {
+        JSONObject payload = json("appletId", appletId, "retryFlag", "true", "stageCode", stageCode, "taskCenInfo", taskCenInfo);
+        JSONObject response = rpc(RPC_TRIGGER, payload);
+        if (response == null) {
+            return false;
+        }
+        JSONObject campTriggerInfo = response.optJSONObject("campTriggerInfo");
+        String status = campTriggerInfo == null ? "" : campTriggerInfo.optString("status");
+        return response.optBoolean("success") && "SUCCESS".equals(status);
+    }
+
+    /** 通过应用级触发接口（alipay.promoprod.applet.trigger）报名/发奖，用于 GUIDE 类等任务 */
+    private boolean appletTrigger(String appletId, String stageCode) {
+        if (appletId == null || appletId.isEmpty()) {
+            return false;
+        }
+        JSONObject payload = json("appletId", appletId, "retryFlag", "true",
+                "stageCode", stageCode, "taskCenInfo", TASK_CEN_INFO);
+        JSONObject response = rpc(RPC_APPLET_TRIGGER, payload);
+        if (response == null) {
+            return false;
+        }
+        JSONObject campTriggerInfo = response.optJSONObject("campTriggerInfo");
+        String status = campTriggerInfo == null ? "" : campTriggerInfo.optString("status");
+        boolean ok = response.optBoolean("success") && "SUCCESS".equals(status);
+        if (!ok) {
+            String subMsg = response.optString("subMsg", response.optString("msg", ""));
+            Log.i("包裹游历📦[应用触发] " + appletId + " " + stageCode + " 未成功 status=" + status + " " + subMsg);
+        }
+        return ok;
+    }
+
+    private boolean welfareRelationsPresent() {
+        try {
+            JSONArray ids = new JSONArray();
+            for (String id : WELFARE_ENTITY_IDS) {
+                ids.put(id);
+            }
+            JSONObject req = new JSONObject();
+            req.put("entityIds", ids);
+            req.put("ownerId", LIFEMSG_OWNER_ID);
+            JSONObject resp = rpc("alipay.lifemsgprod.message.querySubscribeRelation", req);
+            JSONArray relations = resp.optJSONArray("relationList");
+            return resp.optBoolean("success", true) && relations != null && relations.length() > 0;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** 「裹力橙领取提醒」：自动订阅我的快递权益/过期/领取提醒消息 */
+    private void ensureWelfareSubscribed() {
+        try {
+            if (welfareRelationsPresent()) {
+                Log.i("包裹游历📦[裹力橙领取提醒]消息订阅关系已存在");
+                return;
+            }
+            JSONArray ids = new JSONArray();
+            for (String id : WELFARE_ENTITY_IDS) {
+                ids.put(id);
+            }
+            boolean ok = false;
+            JSONObject p1 = new JSONObject();
+            p1.put("ownerId", LIFEMSG_OWNER_ID);
+            p1.put("entityIds", ids);
+            p1.put("subscribeState", "0");
+            p1.put("entitySubscribeType", "longterm");
+            p1.put("always", true);
+            p1.put("keepState", "0");
+            ok = tryWelfareSubscribe("modifySubscribeState", p1);
+            if (!ok) {
+                JSONArray relationList = new JSONArray();
+                for (String id : WELFARE_ENTITY_IDS) {
+                    JSONObject item = new JSONObject();
+                    item.put("entityId", id);
+                    item.put("ownerId", LIFEMSG_OWNER_ID);
+                    item.put("subscribeState", "0");
+                    item.put("entitySubscribeType", "longterm");
+                    item.put("always", true);
+                    item.put("keepState", "0");
+                    item.put("show", false);
+                    relationList.put(item);
+                }
+                JSONObject p2 = new JSONObject();
+                p2.put("ownerId", LIFEMSG_OWNER_ID);
+                p2.put("relationList", relationList);
+                ok = tryWelfareSubscribe("modifySubscribeState", p2);
+            }
+            if (!ok) {
+                JSONObject p3 = new JSONObject();
+                p3.put("ownerId", LIFEMSG_OWNER_ID);
+                p3.put("entityIds", ids);
+                p3.put("entitySubscribeType", "longterm");
+                p3.put("always", true);
+                ok = tryWelfareSubscribe("subscribe", p3);
+            }
+            if (!ok) {
+                for (String id : WELFARE_ENTITY_IDS) {
+                    JSONObject p4 = new JSONObject();
+                    p4.put("entityId", id);
+                    p4.put("ownerId", LIFEMSG_OWNER_ID);
+                    p4.put("subscribeState", "0");
+                    p4.put("entitySubscribeType", "longterm");
+                    p4.put("always", true);
+                    if (tryWelfareSubscribe("modifySubscribeState", p4)) {
+                        ok = true;
+                        break;
+                    }
+                }
+            }
+            Log.i("包裹游历📦[裹力橙领取提醒]" + (ok ? "消息订阅成功" : "自动订阅未成功，将直接尝试发奖"));
+        } catch (Throwable t) {
+            Log.i("包裹游历📦[裹力橙领取提醒]订阅异常：" + t);
+        }
+    }
+
+    private boolean tryWelfareSubscribe(String action, JSONObject payload) {
+        try {
+            JSONObject resp = rpc("alipay.lifemsgprod.message." + action, payload);
+            String raw = resp.toString();
+            if (raw.length() > 260) {
+                raw = raw.substring(0, 260);
+            }
+            Log.i("包裹游历📦[裹力橙领取提醒]订阅尝试 " + action + " => " + raw);
+            TimeUtil.sleep(600L);
+            return welfareRelationsPresent();
+        } catch (Throwable t) {
+            return false;
+        }
     }
 
     private boolean trigger(String appletId, String stageCode) {
@@ -332,22 +643,6 @@ public class ParcelJourney extends ModelTask {
         }
         Log.error("包裹游历📦[攒芝麻粒]" + appletId + " " + stageCode + " 失败:" + status + subMsg + " 响应=" + raw);
         return false;
-    }
-
-    private boolean isImmediateClaim(JSONObject task) {
-        JSONObject ext = task.optJSONObject("taskExtProps");
-        if (ext == null) {
-            return false;
-        }
-        String detail = ext.optString("TASK_MORPHO_DETAIL");
-        if (detail.isEmpty()) {
-            return false;
-        }
-        try {
-            return new JSONObject(detail).optBoolean("immediateClaim");
-        } catch (JSONException ignored) {
-            return false;
-        }
     }
 
     /** 任务奖励数量（裹力橙），用于 info 日志统计。 */

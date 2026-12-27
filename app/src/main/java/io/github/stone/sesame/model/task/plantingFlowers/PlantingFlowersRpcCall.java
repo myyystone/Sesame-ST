@@ -21,6 +21,7 @@ import javax.crypto.spec.SecretKeySpec;
 
 import io.github.stone.sesame.hook.AuthCodeHelper;
 import io.github.stone.sesame.util.Log;
+import io.github.stone.sesame.util.Status;
 import io.github.stone.sesame.util.TimeUtil;
 
 /**
@@ -32,6 +33,15 @@ import io.github.stone.sesame.util.TimeUtil;
 public class PlantingFlowersRpcCall {
 
     private static final String TAG = "PlantingFlowersRpc";
+
+    /** 服务端返回「立即停止任何形式的非法访问」后的当日停止标记 */
+    private static final String FLAG_ILLEGAL_ACCESS = "plantingFlowers::illegalAccess";
+    private static final String ILLEGAL_ACCESS_TEXT = "立即停止任何形式的非法访问";
+
+    /** 当天是否已触发非法访问限制（触发后当天不再请求）。 */
+    public static boolean isStoppedToday() {
+        return Boolean.TRUE.equals(Status.hasFlagToday(FLAG_ILLEGAL_ACCESS));
+    }
 
     /** 支付宝小程序 AppID */
     public static final String APP_ID = "2021005162668238";
@@ -192,7 +202,13 @@ public class PlantingFlowersRpcCall {
                     sb.append(line);
                 }
             }
-            return sb.toString();
+            String text = sb.toString();
+            if (text.contains(ILLEGAL_ACCESS_TEXT)) {
+                Status.flagToday(FLAG_ILLEGAL_ACCESS);
+                Log.record("种花大作战：服务端提示「立即停止任何形式的非法访问」，今日停止执行该任务");
+                return null;
+            }
+            return text;
         } catch (IOException e) {
             Log.error(TAG, "请求网络异常(" + url + ")");
             return null;

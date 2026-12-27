@@ -6,13 +6,18 @@ import org.json.JSONObject;
 
 import io.github.stone.sesame.data.ConfigV2;
 import io.github.stone.sesame.data.ModelFields;
+import io.github.stone.sesame.data.RuntimeInfo;
 
 import io.github.stone.sesame.data.ModelGroup;
 import io.github.stone.sesame.data.modelFieldExt.BooleanModelField;
+import io.github.stone.sesame.data.modelFieldExt.ChoiceModelField;
 import io.github.stone.sesame.data.modelFieldExt.IntegerModelField;
+import io.github.stone.sesame.data.modelFieldExt.SelectAndCountModelField;
 import io.github.stone.sesame.data.modelFieldExt.SelectModelField;
 import io.github.stone.sesame.data.modelFieldExt.StringModelField;
 import io.github.stone.sesame.data.task.ModelTask;
+import io.github.stone.sesame.data.task.TaskCancelledException;
+import io.github.stone.sesame.hook.Toast;
 import io.github.stone.sesame.entity.AlipayAntMemberTaskList;
 import io.github.stone.sesame.entity.AlipayGoldTicketTaskList;
 import io.github.stone.sesame.entity.AlipayWelfareFundTaskList;
@@ -32,13 +37,26 @@ import io.github.stone.sesame.util.idMap.MemberCreditSesameTaskListMap;
 import io.github.stone.sesame.util.idMap.PromiseSimpleTemplateIdMap;
 import io.github.stone.sesame.util.idMap.UserIdMap;
 
+import java.text.SimpleDateFormat;
+import java.util.Date;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class AntMember extends ModelTask {
     private static final String TAG = AntMember.class.getSimpleName();
+
+    // 芝麻树（D13，Love 1.6.6 + 1.6.9）
+    private static final long SESAME_TREE_TASK_WAIT_MS = 16_000L;
+    private static final long SESAME_TREE_CLEAN_INTERVAL_MS = 1_500L;
+    private static final int SESAME_TREE_MAX_CLEAN_CLICKS = 100;
+    private static final String SESAME_TREE_MATURE_DAY_KEY = "SesameTreeMatureDay";
+    private static final String SESAME_TREE_MATURE_REMINDER_FLAG = "AntMember::sesameTreeMatureReminder";
+    private static final String SESAME_TREE_RISK_STOP_FLAG = "AntMember::sesameTreeRiskStop";
     
     @Override
     public String getName() {
@@ -100,6 +118,13 @@ public class AntMember extends ModelTask {
     private IntegerModelField sesameAlchemyBeanLimit;
     private IntegerModelField sesameAlchemyReserveZml;
     private BooleanModelField pointTreasureBox;
+    // 芝麻树（D13，Love 1.6.6 + 1.6.9）
+    private BooleanModelField sesameTreeTask;
+    private BooleanModelField sesameTreeAutoClean;
+    /** 芝麻树本轮是否因风控/验证提示中止 */
+    private boolean sesameTreeStoppedByRisk;
+    /** 赚工分（D01，GR 2.1.5） */
+    private final ZhuanGongFen zhuanGongFen = new ZhuanGongFen();
     
     @Override
     public ModelFields getFields() {
@@ -141,6 +166,12 @@ public class AntMember extends ModelTask {
         modelFields.addField(sesameAlchemyBeanLimit = new IntegerModelField("sesameAlchemyBeanLimit", "炼金金豆 | 当日兑换芝麻粒上限(0不限制)", 0, 0, null));
         modelFields.addField(sesameAlchemyReserveZml = new IntegerModelField("sesameAlchemyReserveZml", "炼金金豆 | 剩余芝麻粒下限(0不限制)", 0, 0, null));
         modelFields.addField(pointTreasureBox = new BooleanModelField("pointTreasureBox", "芝麻积分 | 宝箱", false));
+        modelFields.addField(sesameTreeTask = new BooleanModelField("sesameTreeTask", "芝麻树 | 做任务领净化值", false));
+        sesameTreeTask.setDescription("自动完成芝麻树浏览/复访任务：发送后等待16秒再领取；邀请、下单、开通类任务跳过");
+        modelFields.addField(sesameTreeAutoClean = new BooleanModelField("sesameTreeAutoClean", "芝麻树 | 自动净化", false));
+        sesameTreeAutoClean.setDescription("每100净化值点击一次净化，每次间隔1.5秒，单轮最多100次；树成熟只提醒兑换，不自动兑换");
+        // 赚工分（D01，GR 2.1.5）
+        zhuanGongFen.addFields(modelFields);
         modelFields.addField(promise = new BooleanModelField("promise", "生活记录 | 坚持做", false));
         modelFields.addField(promiseList = new SelectModelField("promiseList", "生活记录 | 坚持做列表", new LinkedHashSet<>(), PromiseSimpleTemplate::getList));
         modelFields.addField(enableGameCenter = new BooleanModelField("enableGameCenter", "游戏中心 | 得游戏金币", false));
@@ -273,10 +304,439 @@ public class AntMember extends ModelTask {
                 WelfareFund.run(welfareFundSign.getValue(), welfareFundTask.getValue(),
                         AutoWelfareFundTaskList.getValue(), WelfareFundTaskList.getValue());
             }
+            // 赚工分（D01，GR 2.1.5）：职业权益中心签到 + 任务
+            if (Boolean.TRUE.equals(zhuanGongFen.getEnabledField().getValue())) {
+                zhuanGongFen.run();
+            }
+            // 芝麻树（D13，Love 1.6.6 + 1.6.9）：做任务领净化值 + 自动净化 + 成熟提醒
+            if (Boolean.TRUE.equals(sesameTreeTask.getValue()) || Boolean.TRUE.equals(sesameTreeAutoClean.getValue())) {
+                runSesameTree();
+            }
+        }
+        catch (TaskCancelledException t) {
+            throw t;
         }
         catch (Throwable t) {
             Log.printStackTrace(TAG, t);
         }
+    }
+
+    /** 芝麻树入口：做任务领净化值 → 自动净化（任一开关开启才执行）。 */
+    private void runSesameTree() {
+        try {
+            if (Status.hasFlagToday(SESAME_TREE_RISK_STOP_FLAG)) {
+                return;
+            }
+            sesameTreeStoppedByRisk = false;
+            if (Boolean.TRUE.equals(sesameTreeTask.getValue())) {
+                runSesameTreeTasks();
+            }
+            if (!sesameTreeStoppedByRisk && Boolean.TRUE.equals(sesameTreeAutoClean.getValue())) {
+                runSesameTreeAutoClean();
+            }
+        } catch (TaskCancelledException ignored) {
+            // 停止任务/切号时正常退出，不当作错误
+        } catch (Throwable t) {
+            Log.member("芝麻树🌳执行异常: " + t.getMessage());
+            Log.printStackTrace(TAG, t);
+        }
+    }
+
+    /** 做任务领净化值：首页任务（浏览/复访）+ 赚净化值任务列表 */
+    private void runSesameTreeTasks() {
+        Log.member("芝麻树🌳开始做任务领净化值");
+        Set<String> handled = new HashSet<>();
+
+        JSONObject homeJson = sesameTreeParse(AntMemberRpcCall.getSesameTreeHomePage());
+        if (homeJson == null) {
+            Log.member("芝麻树🌳首页查询无响应");
+            return;
+        }
+        if (sesameTreeCheckRisk(homeJson)) {
+            return;
+        }
+        if (!sesameTreeIsOk(homeJson)) {
+            sesameTreeLogFailure("首页查询", homeJson);
+            return;
+        }
+        JSONObject result = sesameTreeOptPath(homeJson, "extInfo", "zhimaTreeHomePageQueryResult");
+        if (result != null) {
+            sesameTreeCheckMature(result);
+            handleSesameTreeTasks(result.optJSONArray("browseTaskList"), handled);
+            handleSesameTreeTasks(result.optJSONArray("taskStatusList"), handled);
+        }
+        if (sesameTreeStoppedByRisk) {
+            return;
+        }
+
+        JSONObject listJson = sesameTreeParse(AntMemberRpcCall.getSesameTreeTaskList());
+        if (listJson == null) {
+            Log.member("芝麻树🌳净化值任务列表无响应");
+            return;
+        }
+        if (sesameTreeCheckRisk(listJson)) {
+            return;
+        }
+        if (!sesameTreeIsOk(listJson)) {
+            sesameTreeLogFailure("任务列表查询", listJson);
+            return;
+        }
+        JSONObject ext = listJson.optJSONObject("extInfo");
+        JSONArray tasks = null;
+        if (ext != null) {
+            JSONObject detail = ext.optJSONObject("taskDetailList");
+            if (detail != null) {
+                tasks = detail.optJSONArray("taskDetailList");
+            }
+            if (tasks == null) {
+                tasks = ext.optJSONArray("taskDetailList");
+            }
+        }
+        handleSesameTreeTasks(tasks, handled);
+
+        Log.member("芝麻树🌳本轮任务处理完成，共处理 " + handled.size() + " 个任务");
+    }
+
+    private void handleSesameTreeTasks(JSONArray tasks, Set<String> handled) {
+        if (tasks == null || tasks.length() == 0) {
+            return;
+        }
+        for (int i = 0; i < tasks.length(); i++) {
+            if (sesameTreeStoppedByRisk) {
+                return;
+            }
+            JSONObject task = tasks.optJSONObject(i);
+            if (task == null) {
+                continue;
+            }
+            handleSesameTreeTask(task, handled);
+        }
+    }
+
+    private void handleSesameTreeTask(JSONObject task, Set<String> handled) {
+        String trigger = task.optString("sendCampTriggerType", "");
+        if ("EVENT_TRIGGER".equals(trigger)) {
+            return;
+        }
+
+        JSONObject base = task.optJSONObject("taskBaseInfo");
+        String taskId = base == null ? "" : base.optString("appletId", "");
+        if (StringUtil.isEmpty(taskId) && base != null) {
+            taskId = base.optString("taskId", "");
+        }
+        if (StringUtil.isEmpty(taskId)) {
+            taskId = task.optString("taskId", "");
+        }
+        if (StringUtil.isEmpty(taskId)) {
+            return;
+        }
+        if (!handled.add(taskId)) {
+            return;
+        }
+
+        String title = base == null ? "" : base.optString("appletName", "");
+        if (StringUtil.isEmpty(title) && base != null) {
+            title = base.optString("title", "");
+        }
+        if (StringUtil.isEmpty(title)) {
+            title = task.optString("title", taskId);
+        }
+        // 需要邀请/下单/开通的任务无法自动完成，直接跳过
+        if (title.contains("邀请") || title.contains("下单") || title.contains("开通")) {
+            return;
+        }
+
+        String status = task.optString("taskProcessStatus", "");
+        String prize = sesameTreePrizeName(task);
+
+        if ("NOT_DONE".equals(status) || "SIGNUP_COMPLETE".equals(status)) {
+            Log.member("芝麻树🌳[开始任务] " + title + (prize.isEmpty() ? "" : " (" + prize + ")"));
+            if (!doSesameTreeTaskAction(taskId, "send", title)) {
+                return;
+            }
+            TimeUtil.sleep(SESAME_TREE_TASK_WAIT_MS);
+            if (sesameTreeStoppedByRisk) {
+                return;
+            }
+            if (doSesameTreeTaskAction(taskId, "receive", title)) {
+                Log.member("芝麻树🌳[完成任务] " + title + " #" + (prize.isEmpty() ? "奖励已领取" : prize));
+            }
+        } else if ("TO_RECEIVE".equals(status)) {
+            if (doSesameTreeTaskAction(taskId, "receive", title)) {
+                Log.member("芝麻树🌳[领取奖励] " + title + " #" + (prize.isEmpty() ? "奖励已领取" : prize));
+            }
+        }
+    }
+
+    private boolean doSesameTreeTaskAction(String taskId, String stageCode, String title) {
+        String raw = "send".equals(stageCode)
+                ? AntMemberRpcCall.finishSesameTreeTask(taskId)
+                : AntMemberRpcCall.receiveSesameTreeTaskReward(taskId);
+        JSONObject json = sesameTreeParse(raw);
+        if (json == null) {
+            Log.member("芝麻树🌳[" + title + "] " + stageCode + " 无响应");
+            return false;
+        }
+        if (sesameTreeCheckRisk(json)) {
+            return false;
+        }
+        if (sesameTreeIsOk(json)) {
+            return true;
+        }
+        String code = json.optString("resultCode", json.optString("errorCode", ""));
+        String msg = json.optString("resultDesc", json.optString("errorMsg", json.optString("desc", "")));
+        Log.member("芝麻树🌳[" + title + "] " + stageCode + "失败 " + code + (msg.isEmpty() ? "" : " " + msg));
+        return false;
+    }
+
+    /** 自动净化：使用净化值点击净化芝麻树 */
+    private void runSesameTreeAutoClean() {
+        JSONObject homeJson = sesameTreeParse(AntMemberRpcCall.getSesameTreeHomePage());
+        if (homeJson == null || !sesameTreeIsOk(homeJson) || sesameTreeCheckRisk(homeJson)) {
+            return;
+        }
+        JSONObject result = sesameTreeOptPath(homeJson, "extInfo", "zhimaTreeHomePageQueryResult");
+        if (result == null) {
+            return;
+        }
+        if (sesameTreeCheckMature(result)) {
+            return;
+        }
+        int score = result.optInt("purificationScore", result.optInt("currentCleanNum", 0));
+        String treeCode = "ZHIMA_TREE";
+        int clicks = score / 100;
+        JSONArray trees = result.optJSONArray("trees");
+        if (trees != null && trees.length() > 0) {
+            JSONObject tree = trees.optJSONObject(0);
+            if (tree != null) {
+                treeCode = tree.optString("treeCode", treeCode);
+                if (tree.has("remainPurificationClickNum")) {
+                    clicks = Math.max(0, tree.optInt("remainPurificationClickNum", clicks));
+                }
+            }
+        }
+        if (clicks <= 0) {
+            Log.member("芝麻树🌳无需净化（当前净化值 " + score + "，可点击 " + clicks + " 次）");
+            return;
+        }
+        if (clicks > SESAME_TREE_MAX_CLEAN_CLICKS) {
+            clicks = SESAME_TREE_MAX_CLEAN_CLICKS;
+        }
+        Log.member("芝麻树🌳开始自动净化，可点击 " + clicks + " 次");
+        for (int i = 0; i < clicks; i++) {
+            JSONObject cleanJson = sesameTreeParse(AntMemberRpcCall.cleanSesameTreeByClick(treeCode));
+            if (cleanJson == null) {
+                Log.member("芝麻树🌳净化无响应，停止");
+                return;
+            }
+            if (sesameTreeCheckRisk(cleanJson)) {
+                return;
+            }
+            if (!sesameTreeIsOk(cleanJson)) {
+                sesameTreeLogFailure("净化", cleanJson);
+                if (sesameTreeIsMatureResponse(cleanJson)) {
+                    // Love 1.6.9 这里传 null 导致首次发现成熟不提醒，ST 统一走提醒方法
+                    remindSesameTreeMature();
+                }
+                return;
+            }
+            JSONObject ext = cleanJson.optJSONObject("extInfo");
+            JSONObject cleanResult = ext == null ? null : ext.optJSONObject("zhimaTreeCleanAndPushResult");
+            int newScore = cleanResult == null ? -1 : cleanResult.optInt("purificationScore", -1);
+            if (newScore == -1 && ext != null) {
+                newScore = ext.optInt("purificationScore", score - (i + 1) * 100);
+            }
+            int growth = -1;
+            if (cleanResult != null) {
+                JSONObject treeInfo = cleanResult.optJSONObject("currentTreeInfo");
+                if (treeInfo != null) {
+                    growth = treeInfo.optInt("scoreSummary", -1);
+                }
+            }
+            String msg = "芝麻树🌳[净化]第" + (i + 1) + "次 | 剩:" + newScore + "g";
+            if (growth != -1) {
+                msg += " | 成长:" + growth;
+            }
+            Log.member(msg + " ✅");
+            TimeUtil.sleep(SESAME_TREE_CLEAN_INTERVAL_MS);
+        }
+    }
+
+    /** 净化返回「已满级/已成熟」等提示说明芝麻树已成熟，可去兑换礼品。 */
+    private static boolean sesameTreeIsMatureResponse(JSONObject json) {
+        if (json == null) {
+            return false;
+        }
+        String code = json.optString("resultCode", json.optString("errorCode", ""));
+        if ("20030422".equals(code)) {
+            return true;
+        }
+        String text = json.optString("resultDesc", "")
+                + " " + json.optString("errorMsg", "")
+                + " " + json.optString("memo", "")
+                + " " + json.optString("desc", "");
+        return text.contains("满级") || text.contains("成熟") || text.contains("兑换礼品");
+    }
+
+    /**
+     * 检查芝麻树是否已成熟：优先根据首页返回树状态判断；返回 true 表示已成熟。
+     * 成熟后每日提醒一次用户去芝麻树兑换礼品，并记录当天成熟日期供账号列表显示标签。
+     */
+    private static boolean sesameTreeCheckMature(JSONObject result) {
+        if (result == null) {
+            return Status.hasFlagToday(SESAME_TREE_MATURE_REMINDER_FLAG);
+        }
+        boolean mature = sesameTreeIsMatureNode(result);
+        JSONArray trees = result.optJSONArray("trees");
+        if (!mature && trees != null && trees.length() > 0) {
+            mature = sesameTreeIsMatureNode(trees.optJSONObject(0));
+        }
+        if (!mature) {
+            mature = sesameTreeIsMatureNode(result.optJSONObject("currentTreeInfo"));
+        }
+        if (mature) {
+            remindSesameTreeMature();
+        } else {
+            clearSesameTreeMatureDay();
+        }
+        return mature;
+    }
+
+    /** 记录当天成熟并每日提醒一次（日志 + 强制 Toast）。 */
+    private static void remindSesameTreeMature() {
+        String today = new SimpleDateFormat("yyyy-MM-dd", Locale.CHINA).format(new Date());
+        RuntimeInfo runtimeInfo = RuntimeInfo.getInstance();
+        if (!today.equals(runtimeInfo.getString(SESAME_TREE_MATURE_DAY_KEY))) {
+            runtimeInfo.put(SESAME_TREE_MATURE_DAY_KEY, today);
+        }
+        if (!Status.hasFlagToday(SESAME_TREE_MATURE_REMINDER_FLAG)) {
+            Status.flagToday(SESAME_TREE_MATURE_REMINDER_FLAG);
+            String msg = "芝麻树🌳已成熟，请去芝麻树兑换礼品";
+            Log.member(msg);
+            Toast.show(msg, true);
+        }
+    }
+
+    /** 首页确认未成熟时清除账号列表的「芝麻树成熟」标签数据。 */
+    private static void clearSesameTreeMatureDay() {
+        RuntimeInfo runtimeInfo = RuntimeInfo.getInstance();
+        if (!StringUtil.isEmpty(runtimeInfo.getString(SESAME_TREE_MATURE_DAY_KEY))) {
+            runtimeInfo.put(SESAME_TREE_MATURE_DAY_KEY, "");
+        }
+    }
+
+    private static boolean sesameTreeIsMatureNode(JSONObject node) {
+        if (node == null) {
+            return false;
+        }
+        for (String key : new String[]{"isMature", "mature", "isFullLevel", "fullLevel",
+                "canExchange", "canExchangeGift", "canReceiveGift", "canGetGift", "canClaimGift"}) {
+            if (node.optBoolean(key, false)) {
+                return true;
+            }
+        }
+        for (String key : new String[]{"treeStatus", "status", "treeState", "state", "stage"}) {
+            String value = node.optString(key, "").toUpperCase();
+            if (value.contains("MATURE") || value.contains("FULL") || value.contains("EXCHANGE")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static JSONObject sesameTreeOptPath(JSONObject json, String first, String second) {
+        if (json == null) {
+            return null;
+        }
+        JSONObject parent = json.optJSONObject(first);
+        return parent == null ? null : parent.optJSONObject(second);
+    }
+
+    /** 解析任务奖励名称，便于日志区分净化值/能量 */
+    private static String sesameTreePrizeName(JSONObject task) {
+        String result = "";
+        try {
+            JSONArray prizes = task.optJSONArray("validPrizeDetailDTO");
+            if (prizes == null || prizes.length() == 0) {
+                prizes = task.optJSONArray("prizeDetailDTOList");
+            }
+            if (prizes != null && prizes.length() > 0) {
+                JSONObject prize = prizes.optJSONObject(0);
+                JSONObject base = prize == null ? null : prize.optJSONObject("prizeBaseInfoDTO");
+                if (base != null) {
+                    String raw = base.optString("prizeName", "");
+                    if (raw.contains("能量")) {
+                        Matcher m = Pattern.compile("(森林)?能量(\\d+g?)").matcher(raw);
+                        result = m.find() ? m.group(0) : raw;
+                    } else if (raw.contains("净化值")) {
+                        Matcher m = Pattern.compile("(\\d+净化值|净化值\\d+)").matcher(raw);
+                        result = m.find() ? m.group(1) : raw;
+                    } else {
+                        result = raw;
+                    }
+                }
+            }
+            if (result.isEmpty()) {
+                JSONObject ext = task.optJSONObject("taskExtProps");
+                if (ext != null && ext.has("TASK_MORPHO_DETAIL")) {
+                    JSONObject detail = new JSONObject(ext.getString("TASK_MORPHO_DETAIL"));
+                    String value = detail.optString("finishOneTaskGetPurificationValue", "");
+                    if (!value.isEmpty() && !"0".equals(value)) {
+                        result = value + "净化值";
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return result;
+    }
+
+    private static JSONObject sesameTreeParse(String raw) {
+        if (StringUtil.isEmpty(raw)) {
+            return null;
+        }
+        try {
+            return new JSONObject(raw);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static boolean sesameTreeIsOk(JSONObject json) {
+        if (json == null) {
+            return false;
+        }
+        if (json.optBoolean("success") || json.optBoolean("isSuccess")) {
+            return true;
+        }
+        Object resultCode = json.opt("resultCode");
+        if (resultCode == null) {
+            return false;
+        }
+        String code = String.valueOf(resultCode).trim();
+        return "SUCCESS".equalsIgnoreCase(code) || "100".equals(code) || "200".equals(code);
+    }
+
+    /** 命中安全验证：停止本轮芝麻树，记今日不再重试，并提示用户手动关闭。 */
+    private boolean sesameTreeCheckRisk(JSONObject json) {
+        if (json == null) {
+            return false;
+        }
+        if (MessageUtil.isSecurityVerify(json)) {
+            sesameTreeStoppedByRisk = true;
+            Status.flagToday(SESAME_TREE_RISK_STOP_FLAG);
+            String msg = "芝麻树🌳触发安全验证，已停止本轮，请到配置页手动关闭芝麻树相关开关";
+            Log.member(msg);
+            Toast.show("芝麻树触发安全验证，已停止，请手动关闭", true);
+            return true;
+        }
+        return false;
+    }
+
+    private static void sesameTreeLogFailure(String action, JSONObject json) {
+        String code = json.optString("resultCode", json.optString("errorCode", ""));
+        String msg = json.optString("resultDesc", json.optString("errorMsg", json.optString("desc", "")));
+        Log.member("芝麻树🌳" + action + "失败 " + code + (msg.isEmpty() ? "" : " " + msg));
     }
 
 
@@ -1744,6 +2204,22 @@ public class AntMember extends ModelTask {
                 
                 // 芭芭农场施肥
                 if ("babanongchang_7d".equals(behaviorId) && "wait_doing".equals(status)) {
+                    // 农场施肥总开关关闭（或主场景未启用）时不做任何施肥，避免总开关关闭后仍偷偷施肥
+                    if (!isOrchardSpreadManureEnabled() || !isOrchardMainSceneEnabled()) {
+                        if (!Status.hasFlagToday("memberOrchardSpread::skipOff")) {
+                            Status.flagToday("memberOrchardSpread::skipOff");
+                            Log.record("攒芝麻分🌱芭芭农场施肥[农场施肥未开启][跳过]");
+                        }
+                        continue;
+                    }
+                    // 当日进度不涨已触发停止施肥时不再额外施肥
+                    if (Status.hasFlagToday("spreadManureLimit:main")) {
+                        if (!Status.hasFlagToday("memberOrchardSpread::skipLimit")) {
+                            Status.flagToday("memberOrchardSpread::skipLimit");
+                            Log.record("攒芝麻分🌱芭芭农场施肥[今日已停止施肥][跳过]");
+                        }
+                        continue;
+                    }
                     
                     // 获取WUA
                     String wua = getWuaByReflection();
@@ -1783,6 +2259,42 @@ public class AntMember extends ModelTask {
         }
     }
     
+    /**
+     * 农场施肥总开关是否开启（读取 AntOrchard 配置）
+     */
+    private boolean isOrchardSpreadManureEnabled() {
+        try {
+            ModelFields orchardFields = ConfigV2.INSTANCE.getModelFieldsMap().get("AntOrchard");
+            if (orchardFields == null) {
+                return false;
+            }
+            BooleanModelField field = (BooleanModelField) orchardFields.get("orchardSpreadManure");
+            return field != null && Boolean.TRUE.equals(field.getValue());
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /**
+     * 农场施肥是否允许主场景：勾选了主场景，或常规施肥方式选择了固定档位（自动纳入主场景）
+     */
+    private boolean isOrchardMainSceneEnabled() {
+        try {
+            ModelFields orchardFields = ConfigV2.INSTANCE.getModelFieldsMap().get("AntOrchard");
+            if (orchardFields == null) {
+                return false;
+            }
+            ChoiceModelField spreadModeField = (ChoiceModelField) orchardFields.get("spreadMode");
+            if (spreadModeField != null && spreadModeField.getValue() != null && spreadModeField.getValue() != 0) {
+                return true;
+            }
+            SelectAndCountModelField sceneList = (SelectAndCountModelField) orchardFields.get("orchardSpreadManureSceneList");
+            return sceneList != null && sceneList.contains("main");
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     // 在antMember任意类中添加反射调用方法
     private String getWuaByReflection() {
         try {

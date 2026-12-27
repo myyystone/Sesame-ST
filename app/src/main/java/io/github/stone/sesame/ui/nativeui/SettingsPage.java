@@ -2046,35 +2046,178 @@ public class SettingsPage extends LinearLayout {
         }
     }
 
-    /** 0=结束，1=启动，2=重启 */
+    private static final String TAG = "SettingsPage";
+
+    /** root 探测候选：多路径逐个试（Love 1.6.6 同款） */
+    private static final String[] ROOT_BINS = {
+            "/system/bin/su", "su", "/debug_ramdisk/su", "/sbin/su", "/data/adb/ksu/bin/su"
+    };
+
+    /** 强制重启命令：整条在 root shell 里执行，杀支付宝时 root shell 不会被带走 */
+    private static final String RESTART_CMD =
+            "am force-stop com.eg.android.AlipayGphone >/dev/null 2>&1; sleep 1.5; "
+                    + "am start -n com.eg.android.AlipayGphone/com.eg.android.AlipayGphone.AlipayLogin >/dev/null 2>&1";
+
+    /** 0=结束，1=启动，2=重启（先多路径探测 root；无 root 时重启改走模块重载广播 + 拉起支付宝） */
     private void runProcessAction(int action) {
         new Thread(() -> {
-            int code;
-            if (action == 0) {
-                code = runSu(KILL_CMD);
-            } else if (action == 1) {
-                code = runSu(START_CMD);
-            } else {
-                runSu(KILL_CMD);
-                try {
-                    Thread.sleep(5000);
-                } catch (Throwable ignored) {
+            String text = "执行失败";
+            try {
+                boolean hasRoot = isRootAvailable();
+                Log.record("进程控制[" + action + "]：root 可用=" + hasRoot);
+                if (action == 2) {
+                    if (hasRoot && runRootCmd(RESTART_CMD) == 0) {
+                        Log.i(TAG, "已通过 root 强制重启支付宝");
+                        text = "正在强制重启支付宝…";
+                    } else {
+                        boolean ok = restartWithoutRoot();
+                        text = ok ? "已通过模块重载重启支付宝（未 root）" : "重启失败，请手动打开支付宝";
+                    }
+                } else if (!hasRoot) {
+                    text = action == 0 ? "未获得 root，无法结束支付宝" : "未获得 root，无法启动支付宝";
+                } else {
+                    int code = runRootCmd(action == 0 ? KILL_CMD : START_CMD);
+                    if (code == 0) {
+                        text = action == 0 ? "已执行结束（如被保活，会立即拉起）" : "已执行启动";
+                    } else {
+                        text = action == 0 ? "结束失败（exit=" + code + "）" : "启动失败（exit=" + code + "）";
+                    }
                 }
-                code = runSu(START_CMD);
+            } catch (Throwable t) {
+                Log.printStackTrace(TAG, t);
+                text = "执行失败：" + t.getMessage();
             }
-            final String text = action == 0 ? "已执行结束（如被保活，会立即拉起）"
-                    : action == 1 ? "已执行启动" : "已执行重启（如被保活，会立即拉起）";
-            host.runOnUiThread(() -> ToastUtil.show(host, text));
-        }, "native-settings-su").start();
+            final String finalText = text;
+            Log.record("进程控制[" + action + "]：" + text);
+            host.runOnUiThread(() -> ToastUtil.show(host, finalText));
+        }, "native-settings-root").start();
     }
 
-    private int runSu(String cmd) {
-        try {
-            Process p = Runtime.getRuntime().exec(new String[]{"/system/bin/su", "-c", cmd});
-            return p.waitFor();
-        } catch (Throwable t) {
-            return -1;
+    /** 同步探测 root：su -c id 3 秒超时，退出码 0 且输出含 uid=0 才算有 root。 */
+    private boolean isRootAvailable() {
+        for (String bin : ROOT_BINS) {
+            try {
+                Process p = Runtime.getRuntime().exec(new String[]{bin, "-c", "id"});
+                try {
+                    p.getOutputStream().close();
+                } catch (Throwable ignored) {
+                }
+                if (!p.waitFor(3, java.util.concurrent.TimeUnit.SECONDS)) {
+                    try {
+                        p.destroy();
+                    } catch (Throwable ignored) {
+                    }
+                    continue;
+                }
+                String out = readStream(p.getInputStream());
+                Log.i(TAG, "root 探测 " + bin + " exit=" + p.exitValue() + " out=" + out.trim());
+                if (p.exitValue() == 0 && out.contains("uid=0")) {
+                    return true;
+                }
+            } catch (Throwable t) {
+                Log.i(TAG, "root 探测异常 " + bin + ": " + t.getMessage());
+            }
         }
+        return false;
+    }
+
+    /** 用 root 执行命令，8 秒超时，返回退出码（全失败返回 -1）。 */
+    private int runRootCmd(String cmd) {
+        for (String bin : ROOT_BINS) {
+            try {
+                Process p = Runtime.getRuntime().exec(new String[]{bin, "-c", cmd});
+                try {
+                    p.getOutputStream().close();
+                } catch (Throwable ignored) {
+                }
+                if (!p.waitFor(8, java.util.concurrent.TimeUnit.SECONDS)) {
+                    try {
+                        p.destroy();
+                    } catch (Throwable ignored) {
+                    }
+                    Log.i(TAG, bin + " 执行超时，继续尝试下一种方式");
+                    continue;
+                }
+                int code = p.exitValue();
+                Log.i(TAG, bin + " 执行结束 exit=" + code);
+                if (code == 0) {
+                    return 0;
+                }
+            } catch (Throwable t) {
+                Log.i(TAG, bin + " 执行失败：" + t.getMessage());
+            }
+        }
+        return -1;
+    }
+
+    private static String readStream(java.io.InputStream in) {
+        try (java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.InputStreamReader(in))) {
+            StringBuilder sb = new StringBuilder();
+            String line;
+            while ((line = reader.readLine()) != null) {
+                sb.append(line).append('\n');
+            }
+            return sb.toString();
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
+    /** 无 root 兜底：发模块重载广播（宿主整体重载），再把支付宝拉到前台。 */
+    private boolean restartWithoutRoot() {
+        try {
+            Intent reload = new Intent("com.eg.android.AlipayGphone.sesame.restart");
+            reload.setPackage("com.eg.android.AlipayGphone");
+            host.sendBroadcast(reload);
+        } catch (Throwable t) {
+            Log.i(TAG, "发送模块重载广播失败：" + t.getMessage());
+        }
+        try {
+            Thread.sleep(600);
+        } catch (InterruptedException ignored) {
+        }
+        try {
+            Intent launch = resolveAlipayLaunchIntent();
+            if (launch == null) {
+                Log.record("重启支付宝：取不到支付宝启动入口");
+                return false;
+            }
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            host.startActivity(launch);
+            Log.record("重启支付宝：已发模块重载广播并拉起支付宝");
+            return true;
+        } catch (Throwable t) {
+            Log.record("重启支付宝：拉起支付宝失败 " + t.getMessage());
+            return false;
+        }
+    }
+
+    /** 取支付宝启动入口：优先 launcher intent；取不到（Android 11+ 包可见性限制）就直接按组件构造登录页意图。 */
+    private Intent resolveAlipayLaunchIntent() {
+        try {
+            PackageManager pm = host.getPackageManager();
+            Intent launch = pm.getLaunchIntentForPackage("com.eg.android.AlipayGphone");
+            if (launch != null) {
+                return launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            }
+            Intent probe = new Intent(Intent.ACTION_MAIN);
+            probe.addCategory(Intent.CATEGORY_LAUNCHER);
+            probe.setPackage("com.eg.android.AlipayGphone");
+            java.util.List<android.content.pm.ResolveInfo> resolved = pm.queryIntentActivities(probe, 0);
+            if (resolved != null && !resolved.isEmpty()) {
+                android.content.pm.ActivityInfo info = resolved.get(0).activityInfo;
+                return new Intent(Intent.ACTION_MAIN)
+                        .addCategory(Intent.CATEGORY_LAUNCHER)
+                        .setComponent(new ComponentName(info.packageName, info.name))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            }
+        } catch (Throwable ignored) {
+        }
+        // 包不可见时 getLaunchIntentForPackage/queryIntentActivities 都返回空；显式组件启动不受可见性限制
+        Intent login = new Intent();
+        login.setComponent(new ComponentName("com.eg.android.AlipayGphone", "com.eg.android.AlipayGphone.AlipayLogin"));
+        login.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        return login;
     }
 
     private void exportLogFile(java.io.File file) {

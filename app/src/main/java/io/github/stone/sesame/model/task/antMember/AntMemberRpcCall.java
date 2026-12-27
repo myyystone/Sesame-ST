@@ -679,16 +679,6 @@ public class AntMemberRpcCall {
         return ApplicationHook.requestString("alipay.promoprod.applet.trigger", args1);
     }
 
-    // 消费金签到
-    public static String signinCalendar() {
-        return ApplicationHook.requestString("alipay.mobile.ipsponsorprod.consume.gold.task.signin.calendar", "[{}]");
-    }
-
-    public static String openBoxAward() {
-        return ApplicationHook.requestString("alipay.mobile.ipsponsorprod.consume.gold.task.openBoxAward", "[{\"actionAwardDetails\":[{\"actionType\":\"date_sign_start\"}],\"bizType\":\"CONSUME_GOLD\",\"boxType\":\"CONSUME_GOLD_SIGN_DATE\",\"clientVersion\":\"6.3.0\",\"timeScaleType\":0," +
-                "\"userType\":\"new\"}]");
-    }
-
     /**
      * 芝麻签到 - 通用完成接口（芝麻粒/炼金等）
      * 对应: com.antgroup.zmxy.zmmemberop.biz.rpc.pointtask.CheckInTaskRpcManager.completeTask
@@ -899,10 +889,12 @@ public class AntMemberRpcCall {
 
     /**
      * 净化芝麻树（通过点击按钮，消耗净化次数）
+     * @param treeCode 树编码，空值回退 ZHIMA_TREE
      * @return RPC响应
      */
-    public static String cleanSesameTreeByClick() {
-        String extInfo = "{\"clickNum\":\"1\",\"treeCode\":\"ZHIMA_TREE\"}";
+    public static String cleanSesameTreeByClick(String treeCode) {
+        String code = (treeCode == null || treeCode.trim().isEmpty()) ? "ZHIMA_TREE" : escapeJson(treeCode);
+        String extInfo = "{\"clickNum\":\"1\",\"treeCode\":\"" + code + "\"}";
         return sesameTreeTrigger("ZHIMA_TREE_CLEAN_AND_PUSH", extInfo);
     }
 
@@ -915,7 +907,7 @@ public class AntMemberRpcCall {
         String chInfo = "ch_zmzltf__chsub_xinyongsyyingxiaowei";
         String extInfo = String.format(
                 "{\"chInfo\":\"%s\",\"stageCode\":\"send\",\"taskId\":\"%s\"}",
-                chInfo, taskId);
+                chInfo, escapeJson(taskId));
         return sesameTreeTrigger("RENT_GREEN_TASK_FINISH", extInfo);
     }
 
@@ -928,7 +920,7 @@ public class AntMemberRpcCall {
         String chInfo = "ch_zmzltf__chsub_xinyongsyyingxiaowei";
         String extInfo = String.format(
                 "{\"chInfo\":\"%s\",\"stageCode\":\"receive\",\"taskId\":\"%s\"}",
-                chInfo, taskId);
+                chInfo, escapeJson(taskId));
         return sesameTreeTrigger("RENT_GREEN_TASK_FINISH", extInfo);
     }
 
@@ -1119,6 +1111,97 @@ public class AntMemberRpcCall {
                     new JSONArray().put(body).toString()
             );
         } catch (Throwable e) {
+            return null;
+        }
+    }
+
+    // ═══════════════════════════ 赚工分(职业权益中心) ═══════════════════════════
+
+    /** 赚工分活动（职业权益中心 job-right-center）的 operationParamIdentify */
+    private static final String JOB_RIGHT_OPERATION_ID = "independent_component_program2024121902034600";
+    /** 赚工分：任务列表查询组件 */
+    private static final String JIAOFEI_QUERY_COMPONENT =
+            "independent_component_task_reward_01961455_independent_component_task_reward_query";
+    /** 赚工分：领取任务组件 */
+    private static final String JIAOFEI_APPLY_COMPONENT =
+            "independent_component_task_reward_01961455_independent_component_task_reward_apply";
+    /** 赚工分：提交完成组件 */
+    private static final String JIAOFEI_PROCESS_COMPONENT =
+            "independent_component_task_reward_01961455_independent_component_task_reward_process";
+    /** 赚工分：签到组件 */
+    private static final String JIAOFEI_SIGNIN_COMPONENT =
+            "independent_component_sign_in_01961456_independent_component_sign_in";
+    /** 赚工分：签到组件固定 code（抓包实证） */
+    private static final String JIAOFEI_SIGNIN_CODE = "SIG2025010702647012";
+
+    /**
+     * 通用 programInvoke 入口。
+     *
+     * @param components 组件字典，键为组件名、值为该组件的入参 JSONObject
+     * @return 原始响应字符串；拼接失败返回 null
+     */
+    public static String programInvoke(JSONObject components) {
+        try {
+            JSONObject body = new JSONObject();
+            body.put("channel", "job-right-center");
+            body.put("operationParamIdentify", JOB_RIGHT_OPERATION_ID);
+            body.put("source", "job-right-center");
+            body.put("components", components);
+            return ApplicationHook.requestString("alipay.imasp.program.programInvoke",
+                    new JSONArray().put(body).toString());
+        } catch (Throwable th) {
+            return null;
+        }
+    }
+
+    /** 赚工分：查询可做任务列表 */
+    public static String jiaoFeiCardQueryTask() {
+        try {
+            JSONObject components = new JSONObject();
+            components.put(JIAOFEI_QUERY_COMPONENT, new JSONObject());
+            return programInvoke(components);
+        } catch (Throwable th) {
+            return null;
+        }
+    }
+
+    /** 赚工分：领取单个任务（拿 recordNo） */
+    public static String jiaoFeiCardApplyTask(String code) {
+        try {
+            JSONObject compBody = new JSONObject();
+            compBody.put("code", code);
+            JSONObject components = new JSONObject();
+            components.put(JIAOFEI_APPLY_COMPONENT, compBody);
+            return programInvoke(components);
+        } catch (Throwable th) {
+            return null;
+        }
+    }
+
+    /** 赚工分：提交任务完成（拿工分） */
+    public static String jiaoFeiCardProcessTask(String code, String recordNo) {
+        try {
+            JSONObject compBody = new JSONObject();
+            compBody.put("code", code);
+            compBody.put("outBizNo", System.currentTimeMillis());
+            compBody.put("recordNo", recordNo);
+            JSONObject components = new JSONObject();
+            components.put(JIAOFEI_PROCESS_COMPONENT, compBody);
+            return programInvoke(components);
+        } catch (Throwable th) {
+            return null;
+        }
+    }
+
+    /** 赚工分：执行签到（sign_in 组件带固定 code） */
+    public static String jiaoFeiCardSignIn() {
+        try {
+            JSONObject component = new JSONObject();
+            component.put("code", JIAOFEI_SIGNIN_CODE);
+            JSONObject components = new JSONObject();
+            components.put(JIAOFEI_SIGNIN_COMPONENT, component);
+            return programInvoke(components);
+        } catch (Throwable th) {
             return null;
         }
     }

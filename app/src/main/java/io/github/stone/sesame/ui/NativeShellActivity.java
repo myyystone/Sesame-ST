@@ -1089,11 +1089,27 @@ public class NativeShellActivity extends BaseActivity {
                 } catch (Throwable t) {
                     restricted = false;
                 }
+                boolean sesameMature;
+                try {
+                    File runtimeFile = new File(FileUtil.getUserConfigDirectoryFile(uid), "runtimeInfo.json");
+                    String today = new SimpleDateFormat("yyyy-MM-dd", Locale.CHINA).format(new Date());
+                    String matureDay = "";
+                    if (runtimeFile.exists()) {
+                        org.json.JSONObject runtimeJson = new org.json.JSONObject(FileUtil.readFromFile(runtimeFile));
+                        org.json.JSONObject userJson = runtimeJson.optJSONObject(uid);
+                        if (userJson != null) {
+                            matureDay = userJson.optString("SesameTreeMatureDay", "");
+                        }
+                    }
+                    sesameMature = today.equals(matureDay);
+                } catch (Throwable t) {
+                    sesameMature = false;
+                }
                 boolean current = !TextUtils.isEmpty(realCurrentUid) && realCurrentUid.equals(uid);
                 if (count > 0) {
                     box.addView(divider());
                 }
-                box.addView(accountRow(uid, nick, login, restricted, current));
+                box.addView(accountRow(uid, nick, login, restricted, sesameMature, current));
                 count++;
             }
         } catch (Throwable ignored) {
@@ -1211,7 +1227,7 @@ public class NativeShellActivity extends BaseActivity {
         return tv;
     }
 
-    private View accountRow(String uid, String nick, String login, boolean restricted, boolean current) {
+    private View accountRow(String uid, String nick, String login, boolean restricted, boolean sesameMature, boolean current) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -1272,6 +1288,20 @@ public class NativeShellActivity extends BaseActivity {
             tag.setPadding(dp(6), dp(1), dp(6), dp(1));
             LinearLayout.LayoutParams tagParams = new LinearLayout.LayoutParams(
                     dp(78), ViewGroup.LayoutParams.WRAP_CONTENT);
+            tagParams.leftMargin = dp(8);
+            row.addView(tag, tagParams);
+        }
+
+        if (sesameMature) {
+            TextView tag = new TextView(this);
+            tag.setText("芝麻树成熟");
+            tag.setTextSize(11.5f);
+            tag.setTextColor(Color.parseColor("#1A9E5C"));
+            tag.setBackgroundResource(R.drawable.st_bg_tag);
+            tag.setGravity(Gravity.CENTER);
+            tag.setPadding(dp(6), dp(1), dp(6), dp(1));
+            LinearLayout.LayoutParams tagParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             tagParams.leftMargin = dp(8);
             row.addView(tag, tagParams);
         }

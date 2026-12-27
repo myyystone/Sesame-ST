@@ -110,6 +110,7 @@ public class AntSports extends ModelTask {
     private BooleanModelField dogSwitchCity;
     private IntegerModelField dogMaxForward;
     private BooleanModelField exchangePiecesEnable;
+    private ChoiceModelField exchangePiecesScope;
     private StringModelField exchangePiecesPrizeId;
     private BooleanModelField exchangePiecesAutoPick;
     private IntegerModelField exchangePiecesMax;
@@ -171,6 +172,10 @@ public class AntSports extends ModelTask {
         modelFields.addField(WALK_GRID_MAX = new IntegerModelField("WALK_GRID_MAX", "健康岛 | 单次执行能量泵最大次数(不限:0)", 5));
         modelFields.addField(WALK_GRID_LIMIT = new IntegerModelField("WALK_GRID_LIMIT", "健康岛 | 使用能量泵剩余能量值(低于该值停止使用)", 10000));
         modelFields.addField(exchangePiecesEnable = new BooleanModelField("exchangePiecesEnable", "健康岛 | 红包碎片兑换", false));
+        modelFields.addField(exchangePiecesScope = new ChoiceModelField("exchangePiecesScope", "健康岛 | 兑换碎片范围", 1,
+                new String[]{"全部可用碎片", "仅即将到期碎片"}));
+        exchangePiecesScope.setParentCode("exchangePiecesEnable");
+        exchangePiecesScope.setDescription("全部可用碎片：账户里能兑的碎片都用（含未到期）；仅即将到期碎片：只在有快过期碎片时兑换");
         modelFields.addField(exchangePiecesPrizeId = new StringModelField("exchangePiecesPrizeId", "健康岛 | 指定兑换礼品ID", ""));
         exchangePiecesPrizeId.setParentCode("exchangePiecesEnable");
         modelFields.addField(exchangePiecesAutoPick = new BooleanModelField("exchangePiecesAutoPick", "健康岛 | 自动选择礼品(抓取ID和名字)", true));
@@ -3276,13 +3281,19 @@ public class AntSports extends ModelTask {
                 return;
             }
             long expiring = Long.parseLong(expiringText);
+            String availableText = mediumModule.optString("availableAmount", "");
+            long available = availableText.matches("[0-9]{1,9}") ? Long.parseLong(availableText) : expiring;
+            int scope = exchangePiecesScope.getValue() == null ? 1 : exchangePiecesScope.getValue();
+            long pool = scope == 1 ? expiring : Math.max(available, expiring);
+            Log.sports("悦动健康🎁红包碎片兑换：可用=" + available + "#即将到期=" + expiring
+                    + "#本次可兑=" + pool + "#范围=" + (scope == 1 ? "仅即将到期" : "全部可用") + "#[" + who + "]");
             JSONArray prizes = exchangePrizeModule.optJSONArray("exchangePrizes");
             if (prizes == null || prizes.length() > 100) {
                 Log.sports("悦动健康🎁红包碎片兑换：兑换目录格式不明确#[" + who + "]");
                 return;
             }
-            if (expiring == 0) {
-                Log.sports("悦动健康🎁红包碎片兑换：没有即将到期的红包碎片#[" + who + "]");
+            if (pool <= 0) {
+                Log.sports("悦动健康🎁红包碎片兑换：没有可兑换的红包碎片(可用=" + available + "#即将到期=" + expiring + ")#[" + who + "]");
                 return;
             }
             int maxPieces = exchangePiecesMax.getValue() == null ? 500 : exchangePiecesMax.getValue();
@@ -3303,7 +3314,7 @@ public class AntSports extends ModelTask {
                         continue;
                     }
                     long amount = Long.parseLong(amountText);
-                    if (amount <= 0 || amount > expiring || amount > maxPieces) {
+                    if (amount <= 0 || amount > pool || amount > maxPieces) {
                         continue;
                     }
                     if (amount > bestAmount) {
@@ -3347,8 +3358,8 @@ public class AntSports extends ModelTask {
                 return;
             }
             long cost = Long.parseLong(amountText);
-            if (cost <= 0 || cost > expiring || cost > maxPieces) {
-                Log.sports("悦动健康🎁红包碎片兑换：兑换消耗超出到期碎片或配置上限#[" + who + "]");
+            if (cost <= 0 || cost > pool || cost > maxPieces) {
+                Log.sports("悦动健康🎁红包碎片兑换：兑换消耗超出可兑碎片或配置上限#[" + who + "]");
                 return;
             }
             String campId = exchangePrizeModule.optString("campId", "");
