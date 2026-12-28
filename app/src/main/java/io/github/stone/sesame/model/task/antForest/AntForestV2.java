@@ -340,10 +340,11 @@ public class AntForestV2 extends ModelTask {
     private BooleanModelField ACTIVITYForestHuntHelp;
 
     private BooleanModelField energyPvp;
-    /** P8 · D12 · 1V1 能量补给站竞猜范围（Love 1.6.9 最终形态）：0 都启动，1 仅回收竞猜，2 仅黄金竞猜。 */
+    /** P8 · D12 · 1V1 能量补给站竞猜范围（Love 1.6.9 最终形态 + ST 不竞猜）：0 都启动，1 仅回收竞猜，2 仅黄金竞猜，3 不竞猜。 */
     private static final int PVP_QUIZ_BOTH = 0;
     private static final int PVP_QUIZ_RECYCLE_ONLY = 1;
     private static final int PVP_QUIZ_GOLD_ONLY = 2;
+    private static final int PVP_QUIZ_NONE = 3;
     private ChoiceModelField pvpQuizMode;
 
     @Override
@@ -362,11 +363,11 @@ public class AntForestV2 extends ModelTask {
         modelFields.addField(CollectSelfEnergyThreshold = new IntegerModelField("CollectSelfEnergyThreshold", "收单个能量球阈值", 0, 0, 10000));
         modelFields.addField(pkEnergy = new BooleanModelField("pkEnergy", "Pk榜收取 | 开关", false));
         modelFields.addField(energyPvp = new BooleanModelField("energyPvp", "1V1能量挑战 | 开关", false));
-        // P8 · D12 · 与 Love 1.6.9 一致：一个三选一字段同时控制回收竞猜与黄金竞猜
+        // P8 · D12 · 与 Love 1.6.9 一致：一个四选一字段控制回收竞猜、黄金竞猜或不竞猜
         modelFields.addField(pvpQuizMode = new ChoiceModelField("pvpQuizMode", "1V1能量补给站 | 竞猜", PVP_QUIZ_BOTH,
-                new String[]{"都启动", "仅回收竞猜", "仅黄金竞猜"}));
+                new String[]{"都启动", "仅回收竞猜", "仅黄金竞猜", "不竞猜"}));
         pvpQuizMode.setParentCode("energyPvp");
-        pvpQuizMode.setDescription("点开选择同时启动回收竞猜和黄金竞猜，或只启动其中一个；黄金竞猜按服务端每轮状态押涨跌并回查领奖，多轮参与、每轮消耗能量");
+        pvpQuizMode.setDescription("点开选择同时启动回收竞猜和黄金竞猜，或只启动其中一个，或不竞猜；黄金竞猜按服务端每轮状态押涨跌并回查领奖，多轮参与、每轮消耗能量");
         modelFields.addField(collectWateringBubble = new BooleanModelField("collectWateringBubble", "收取金球", false));
         modelFields.addField(wateredFriendList = new SelectAndCountModelField("wateredFriendList", "统计 | 应被好友浇水", new LinkedHashMap<>(), AlipayUser::getList, "请填写被浇水次数(用于核对金球)"));
         modelFields.addField(collectRobExpandEnergy = new IntegerModelField("collectRobExpandEnergy", "倍卡额外能量(大于该值收取)", 10000000, 0, 10000000));
@@ -7806,9 +7807,16 @@ public class AntForestV2 extends ModelTask {
      */
     private void pvpQuiz() {
         int quizMode = pvpQuizMode.getValue() == null ? PVP_QUIZ_BOTH : pvpQuizMode.getValue();
+        if (quizMode == PVP_QUIZ_NONE) {
+            return;
+        }
         boolean wantRecycle = (quizMode == PVP_QUIZ_BOTH || quizMode == PVP_QUIZ_RECYCLE_ONLY)
                 && !Status.hasFlagToday("forest::pvpQuiz");
-        boolean wantGold = quizMode == PVP_QUIZ_BOTH || quizMode == PVP_QUIZ_GOLD_ONLY;
+        boolean goldMode = quizMode == PVP_QUIZ_BOTH || quizMode == PVP_QUIZ_GOLD_ONLY;
+        boolean wantGold = goldMode && !isForestRestricted();
+        if (goldMode && !wantGold) {
+            recordRestrictSkip("pvpGold", "黄金竞猜");
+        }
         if (!wantRecycle && !wantGold) {
             return;
         }
@@ -8043,9 +8051,14 @@ public class AntForestV2 extends ModelTask {
             Log.record("森林比赛🆚黄金竞猜查询命中安全验证，本轮停止");
             return null;
         }
-        if (quizResp == null || (!quizResp.has("contentType") && !quizResp.has("content")
-                && !MessageUtil.checkResultCode(TAG, quizResp))) {
+        if (quizResp == null) {
             return null;
+        }
+        if (!quizResp.has("contentType") && !quizResp.has("content")) {
+            if (!MessageUtil.checkResultCode(TAG, quizResp)) {
+                TaskCommon.checkForestRestrict(quizResp.optString("resultDesc"));
+                return null;
+            }
         }
         JSONObject resp = pvpUnwrap(quizResp);
         String contentType = resp.optString("contentType", "");

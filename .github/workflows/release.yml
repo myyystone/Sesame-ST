@@ -25,6 +25,13 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
+      # 读 gradle.properties 的版本号，拼出 Release 标题（免去每次手改）
+      - name: Read version and build release title
+        run: |
+          VNAME=$(grep -E '^grrVersionName=' gradle.properties | cut -d= -f2 | tr -d '\r')
+          VCODE=$(grep -E '^grrVersionCode=' gradle.properties | cut -d= -f2 | tr -d '\r')
+          echo "RELEASE_TITLE=芝麻粒-ST v${VNAME} (v${VCODE})" >> "$GITHUB_ENV"
+
       - name: Build with Gradle
         run: ./gradlew assembleNormalRelease assembleCompatibleRelease -P "version=${{ github.ref_name }}"
 
@@ -83,6 +90,7 @@ jobs:
             CHECKSUMS-Sesame-Normal-${{ github.ref_name }}.${{ env.SHORT_SHA }}-signed.sha256
             CHECKSUMS-Sesame-Compatible-${{ github.ref_name }}.${{ env.SHORT_SHA }}-signed.sha256
           tag_name: ${{ github.ref_name }}
+          name: ${{ env.RELEASE_TITLE }}
           draft: false
           append_body: true
           body: |

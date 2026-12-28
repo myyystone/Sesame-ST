@@ -37,16 +37,19 @@ public final class UpdateChecker {
     public static final int ST = 0;
     public static final int GR = 1;
     public static final int LOVE = 2;
-    public static final int COUNT = 3;
+    /** v21194：新增芝麻粒-F（Daqinshihuang/Sesame-F）展示行 */
+    public static final int F = 3;
+    public static final int COUNT = 4;
 
-    private static final String[] NAMES = {"芝麻粒-ST", "芝麻粒-GR", "LoveKey"};
-    private static final String[] SHORT_NAMES = {"ST", "GR", "Love"};
+    private static final String[] NAMES = {"芝麻粒-ST", "芝麻粒-GR", "LoveKey", "芝麻粒-F"};
+    private static final String[] SHORT_NAMES = {"ST", "GR", "Love", "F"};
     private static final String[] REPOS = {
             "myyystone/Sesame-ST",
             "Dragon813/Sesame-GR",
-            "Loveskyfullmoon/Sesame-Lovesky"};
-    /** GR / Love 的移植基线：每次上游功能移植后同步更新 */
-    private static final String[] BASELINES = {"", "2.1.3", "1.6.4"};
+            "Loveskyfullmoon/Sesame-Lovesky",
+            "Daqinshihuang/Sesame-F"};
+    /** GR / Love / F 的移植基线：每次上游功能移植后同步更新（格式：主体基线/参考到的版本） */
+    private static final String[] BASELINES = {"", "2.0.0/2.1.5", "1.5.37/1.6.9", "3.8.12/3.9.1"};
     private static final String UA = "SesameST-Updater";
     private static final Pattern TAG_IN_URL = Pattern.compile("/releases/tag/([^/?#]+)");
     private static final Pattern BUILD_IN_TAG = Pattern.compile("-(\\d+)$");
@@ -59,7 +62,7 @@ public final class UpdateChecker {
         public long time;
     }
 
-    private static final Result[] cache = {new Result(), new Result(), new Result()};
+    private static final Result[] cache = {new Result(), new Result(), new Result(), new Result()};
     private static String autoDate = "";
     private static boolean loaded;
     private static volatile boolean checking;

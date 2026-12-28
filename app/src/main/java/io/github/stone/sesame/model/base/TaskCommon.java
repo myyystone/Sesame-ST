@@ -18,18 +18,18 @@ public class TaskCommon {
     public static volatile Boolean IS_AFTER_8AM = false;
 
     /** 蚂蚁森林账号受限提示文案（"您暂时无法使用蚂蚁森林，请X天后再试…"）。 */
-    public static final String FOREST_RESTRICT_NOTICE = "暂时无法使用蚂蚁森林";
+    public static final String FOREST_RESTRICT_NOTICE = "您暂时无法使用蚂蚁森林";
 
     /**
      * 是否为"森林受限"原文。除天数外文案固定，三个关键词都要有，
-     * 避免别的风控文案碰巧含"暂时无法使用蚂蚁森林"造成误判。
+     * 避免别的风控文案碰巧含受限关键词造成误判。
      * 例：您暂时无法使用蚂蚁森林，请6天后再试，同时遵守《蚂蚁森林用户使用须知》
      */
     public static boolean isForestRestrictText(String resultDesc) {
         return resultDesc != null
                 && resultDesc.contains(FOREST_RESTRICT_NOTICE)
-                && resultDesc.contains("天后再试")
-                && resultDesc.contains("用户使用须知");
+                && resultDesc.contains("后再试")
+                && resultDesc.contains("蚂蚁森林用户使用须知");
     }
 
     /** 账号受限原文，仅用于拼接跳过日志；受限状态以 ForestRestrictStore 的到期时间为准。 */
@@ -225,12 +225,41 @@ public class TaskCommon {
         if (uid == null || uid.isEmpty()) {
             return;
         }
+        recordForestRestrict(uid, resultDesc);
+    }
+
+    /**
+     * RPC 统一回包兜底：森林接口响应命中受限文案时记录。
+     * requestUid 为发起请求时捕获的账号，切号后旧响应不写新账号。
+     */
+    public static synchronized void checkForestRestrictFromRpc(String method, String resultDesc, String requestUid) {
+        if (method == null || resultDesc == null || requestUid == null || requestUid.isEmpty()) {
+            return;
+        }
+        if (!method.toLowerCase(java.util.Locale.ROOT).contains("forest")) {
+            return;
+        }
+        if (!isForestRestrictText(resultDesc)) {
+            return;
+        }
+        String current = UserIdMap.getCurrentUid();
+        if (current == null || current.isEmpty() || !requestUid.equals(current)) {
+            return;
+        }
+        String owner = forestTaskUid;
+        if (owner != null && !owner.isEmpty() && !owner.equals(requestUid)) {
+            return;
+        }
+        recordForestRestrict(requestUid, resultDesc);
+    }
+
+    private static void recordForestRestrict(String uid, String resultDesc) {
         long now = System.currentTimeMillis();
         boolean probing = Boolean.TRUE.equals(forestProbeActiveMap.get(uid));
         if (!probing && ForestRestrictStore.readUntil(uid) > now) {
             return;
         }
-        ForestRestrictStore.record(resultDesc);
+        ForestRestrictStore.record(uid, resultDesc);
         forestRestrictTip = resultDesc;
         if (probing) {
             forestProbeActiveMap.remove(uid);
@@ -265,7 +294,7 @@ public class TaskCommon {
             if (ForestRestrictStore.readUntil(uid) <= 0) {
                 return;
             }
-            ForestRestrictStore.clear();
+            ForestRestrictStore.clear(uid);
             forestProbeActiveMap.remove(uid);
             forestRestrictTip = "";
             String name = UserIdMap.getShowName(uid);
@@ -339,9 +368,9 @@ public class TaskCommon {
             tip = "";
         }
         int start = tip.indexOf("请");
-        int end = tip.indexOf("天后再试");
+        int end = tip.indexOf("后再试");
         if (start >= 0 && end > start) {
-            return "检测到受限" + tip.substring(start, end + 4);
+            return "检测到受限" + tip.substring(start, end + 3);
         }
         return "检测到受限，请稍后再试";
     }

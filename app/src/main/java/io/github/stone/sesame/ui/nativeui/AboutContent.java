@@ -40,7 +40,7 @@ public final class AboutContent {
     public static final String CREDITS = "芝麻粒-ST 开源致谢\n"
             + "\n"
             + "一、上游与参考项目\n"
-            + "· 上游：芝麻粒-GR（GR 2.0.4，Dragon813/Sesame-GR）\n"
+            + "· 上游：芝麻粒-GR（GR 2.0.0，Dragon813/Sesame-GR）\n"
             + "  本项目在其基础上移植重建，沿用 GPL-3.0 许可，保留原项目及作者的版权声明；原作者与贡献者见该仓库致谢。\n"
             + "· 主要借鉴：LoveKey（Loveskyfullmoon/Sesame-Lovesky）\n"
             + "  部分玩法、界面与实现思路参考自该项目。\n"

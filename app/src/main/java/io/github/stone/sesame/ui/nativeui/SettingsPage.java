@@ -202,7 +202,7 @@ public class SettingsPage extends LinearLayout {
 
     /** v21167 P2 网络健壮性（运行调度页「网络与唤醒」卡） */
     private static final String[][] UPDATE_AUTO = {
-            {"update_autoCheck", "自动检查更新", "每天首次启动静默检查 ST/GR/Love 三个项目，ST 有新版时在关于入口提示；默认关"},
+            {"update_autoCheck", "自动检查更新", ""},
     };
 
     /** v21168 P3：项目与更新卡三行「最新」文本引用，检测回调刷新用 */
@@ -302,9 +302,23 @@ public class SettingsPage extends LinearLayout {
 
     /** 页签切回设置时调用：不重建整页，只把各行显示按配置对齐 */
     public void onShown() {
-        if (ready) {
-            refreshValues();
+        onShown(false);
+    }
+
+    /** 从别的页签切回设置：先回设置首页（同一页签内的弹窗/改值不受影响） */
+    public void onShown(boolean resetToHome) {
+        if (!ready) {
+            return;
         }
+        if (resetToHome && currentGroup >= 0) {
+            currentGroup = -1;
+            render();
+            if (scroll != null) {
+                scroll.scrollTo(0, 0);
+            }
+            return;
+        }
+        refreshValues();
     }
 
     @Override
@@ -389,8 +403,10 @@ public class SettingsPage extends LinearLayout {
         summaryRefreshers.clear();
         switchStateView = null;
         if (currentGroup < 0) {
+            syncHostTitle("设置");
             renderHome();
         } else {
+            syncHostTitle(GROUP_TITLES[currentGroup]);
             renderGroupPage(currentGroup);
         }
     }
@@ -543,9 +559,8 @@ public class SettingsPage extends LinearLayout {
         return "true".equals(fieldValue(code)) ? "开" : "关";
     }
 
-    /** 二级页：顶部返回条 + 该分类全部内容（子分组不再二次折叠，只留小标题） */
+    /** 二级页：该分类全部内容（子分组不再二次折叠，只留小标题）；标题显示在 Shell 顶部蓝条 */
     private void renderGroupPage(int group) {
-        content.addView(backBar(GROUP_TITLES[group]));
         switch (group) {
             case 0:
                 content.addView(pageAutoSwitch());
@@ -574,21 +589,17 @@ public class SettingsPage extends LinearLayout {
         }
     }
 
-    /** 二级页标题条（v21157：不再放「‹ 返回」按钮，改由手机返回键回设置首页） */
-    private View backBar(String title) {
-        LinearLayout bar = new LinearLayout(host);
-        bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(UiKit.dp(host, 14), UiKit.dp(host, 6), UiKit.dp(host, 14), UiKit.dp(host, 10));
-
-        TextView tvTitle = new TextView(host);
-        tvTitle.setText(title);
-        tvTitle.setTextSize(17);
-        tvTitle.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        tvTitle.setTextColor(UiKit.TEXT_PRIMARY);
-        bar.addView(tvTitle, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        return bar;
+    /** 把二级页标题同步到 Shell 顶部蓝条（页内不再画标题条）；未挂到界面上时不动 */
+    private void syncHostTitle(String title) {
+        if (!isShown()) {
+            return;
+        }
+        try {
+            if (host instanceof io.github.stone.sesame.ui.BaseActivity) {
+                ((io.github.stone.sesame.ui.BaseActivity) host).setBaseTitle(title);
+            }
+        } catch (Throwable ignored) {
+        }
     }
 
     /** 系统返回键：在二级页时回设置首页并返回 true；在设置首页返回 false 交给 Shell */
@@ -1559,6 +1570,10 @@ public class SettingsPage extends LinearLayout {
     private boolean isFieldVisible(String code) {
         ModelField<?> field = field(code);
         if (field == null) {
+            return false;
+        }
+        // 值依赖：如「支付宝种子列表」只在种子来源=支付宝种子时显示
+        if (FieldDepend.hiddenByValue(code, this::field)) {
             return false;
         }
         String parent = field.getParentCode();

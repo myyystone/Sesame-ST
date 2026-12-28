@@ -4,11 +4,14 @@ import de.robv.android.xposed.XposedHelpers;
 import io.github.stone.sesame.entity.RpcEntity;
 import io.github.stone.sesame.hook.ApplicationHook;
 import io.github.stone.sesame.data.SettingsStore;
+import io.github.stone.sesame.model.base.TaskCommon;
 import io.github.stone.sesame.rpc.intervallimit.RpcIntervalLimit;
 import io.github.stone.sesame.util.ClassUtil;
 import io.github.stone.sesame.util.Log;
 import io.github.stone.sesame.util.NotificationUtil;
 import io.github.stone.sesame.util.RandomUtil;
+import io.github.stone.sesame.util.idMap.UserIdMap;
+import org.json.JSONObject;
 
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
@@ -161,6 +164,7 @@ public class NewRpcBridge implements RpcBridge {
         String method = rpcEntity.getRequestMethod();
         String data = rpcEntity.getRequestData();
         String relation = rpcEntity.getRequestRelation();
+        final String requestUid = UserIdMap.getCurrentUid();
         try {
             int count = 0;
             do {
@@ -174,7 +178,24 @@ public class NewRpcBridge implements RpcBridge {
                                     if (args.length == 1 && "sendJSONResponse".equals(innerMethod.getName())) {
                                         try {
                                             Object obj = args[0];
-                                            rpcEntity.setResponseObject(obj, (String) XposedHelpers.callMethod(obj, "toJSONString"));
+                                            String responseStr = (String) XposedHelpers.callMethod(obj, "toJSONString");
+                                            rpcEntity.setResponseObject(obj, responseStr);
+                                            try {
+                                                String resultDesc = responseStr;
+                                                try {
+                                                    JSONObject jo = new JSONObject(responseStr);
+                                                    String desc = jo.optString("resultDesc", "");
+                                                    if (desc.isEmpty()) {
+                                                        desc = jo.optString("errorMessage", "");
+                                                    }
+                                                    if (!desc.isEmpty()) {
+                                                        resultDesc = desc;
+                                                    }
+                                                } catch (Throwable ignored) {
+                                                }
+                                                TaskCommon.checkForestRestrictFromRpc(method, resultDesc, requestUid);
+                                            } catch (Throwable ignored) {
+                                            }
                                             if (!(Boolean) XposedHelpers.callMethod(obj, "containsKey", "success")
                                                     && !(Boolean) XposedHelpers.callMethod(obj, "containsKey", "isSuccess")) {
                                                 rpcEntity.setError();

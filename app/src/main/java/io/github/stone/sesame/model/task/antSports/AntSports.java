@@ -690,9 +690,19 @@ public class AntSports extends ModelTask {
     // 运动
     private void sportsTasks() {
         try {
+            // 今天命中安全验证过的金币任务整体停止，避免反复调接口
+            if (Status.hasFlagToday("sport::coinTaskRejected")) {
+                return;
+            }
             java.util.Set<String> delegatedKeys = new java.util.LinkedHashSet<>();
             signInCoinTask();
             JSONObject jo = new JSONObject(AntSportsRpcCall.queryCoinTaskPanel());
+            // 命中安全验证：记住今天金币任务被拒，切号回来不再跑
+            if (MessageUtil.isSecurityVerify(jo)) {
+                Status.flagToday("sport::coinTaskRejected");
+                Log.sports("悦动健康🪙金币任务命中安全验证，今天停止不再跑");
+                return;
+            }
             if (!MessageUtil.checkSuccess(TAG, jo)) {
                 return;
             }
@@ -1547,7 +1557,12 @@ public class AntSports extends ModelTask {
         try {
             for (int i = 0; i < treasureBoxList.length(); i++) {
                 JSONObject treasureBox = treasureBoxList.getJSONObject(i);
-                receiveEvent(treasureBox.getString("boxNo"));
+                String boxNo = treasureBox.getString("boxNo");
+                // 今天被支付宝拒过的宝箱直接跳过，避免反复开
+                if (Status.hasFlagToday("sport::treasureBoxRejected::" + boxNo)) {
+                    continue;
+                }
+                receiveEvent(boxNo);
                 TimeUtil.sleep(1000);
             }
         } catch (Throwable t) {
@@ -1559,6 +1574,12 @@ public class AntSports extends ModelTask {
     private static void receiveEvent(String eventBillNo) {
         try {
             JSONObject jo = new JSONObject(AntSportsRpcCall.receiveEvent(eventBillNo));
+            // 命中安全验证(请进行验证)：记住这个宝箱今天被拒，切号回来不再反复开
+            if (MessageUtil.isSecurityVerify(jo)) {
+                Status.flagToday("sport::treasureBoxRejected::" + eventBillNo);
+                Log.sports("运动宝箱🧰命中安全验证，已记住今天不再开#boxNo=" + eventBillNo);
+                return;
+            }
             if (MessageUtil.checkSuccess(TAG, jo)) {
                 jo = jo.getJSONObject("data");
                 parseRewardsByJSONArrayRewards(jo.getJSONArray("rewards"), 0);

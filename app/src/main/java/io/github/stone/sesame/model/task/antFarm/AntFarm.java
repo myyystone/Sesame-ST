@@ -2655,12 +2655,22 @@ public class AntFarm extends ModelTask {
             if (bizKey.contains("HEART_DONAT") || bizKey.equals("BABAFARM_TB") || bizKey.equals("monthlyCard")) {
                 return false;
             }
+            // 今天被支付宝拒过的任务直接跳过，切号回来不再反复调
+            if (Status.hasFlagToday("farm::taskRejected::" + bizKey)) {
+                return false;
+            }
             if (Objects.equals(title, "庄园小视频")) {
                 isDoTask = doVideoTask();
             } else if (Objects.equals(title, "庄园小课堂")) {
                 isDoTask = doAnswerTask();
             } else {
                 JSONObject jodoFarmTask = new JSONObject(AntFarmRpcCall.doFarmTask(bizKey));
+                // 命中安全验证(请进行验证)：记住这个任务今天被拒，切号回来不再反复调
+                if (MessageUtil.isSecurityVerify(jodoFarmTask)) {
+                    Status.flagToday("farm::taskRejected::" + bizKey);
+                    Log.farm("饲料任务🧾[" + title + "]命中安全验证，已记住今天不再做");
+                    return false;
+                }
                 //检查并标记黑名单任务
                 MessageUtil.checkResultCodeAndMarkTaskBlackList("AntFarmDoFarmTaskList", title, jodoFarmTask);
                 if (MessageUtil.checkResultCode(TAG, jodoFarmTask)) {

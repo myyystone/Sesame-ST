@@ -30,6 +30,8 @@ public class ZhuanGongFen {
     private static final String FLAG_ALL_DONE = "AntMember::zhuanGongFenAllDone";
     /** 当天已签到标记 */
     private static final String FLAG_SIGN_IN = "AntMember::zhuanGongFenSignIn";
+    /** 当天命中安全验证标记：命中后今天不再重试，避免切号回来反复调接口 */
+    private static final String FLAG_RISK_STOP = "AntMember::zhuanGongFenRiskStop";
 
     private final BooleanModelField enabled;
     private final BooleanModelField signIn;
@@ -62,6 +64,10 @@ public class ZhuanGongFen {
 
     /** 赚工分：签到 + 做任务 */
     public void run() {
+        // 今天命中安全验证过，整个赚工分今天不再跑，避免切号回来反复调接口
+        if (Status.hasFlagToday(FLAG_RISK_STOP)) {
+            return;
+        }
         // 签到：调 sign_in 组件，回包带 playSignInResultInfo 才是真的签上了
         if (Boolean.TRUE.equals(signIn.getValue()) && !Status.hasFlagToday(FLAG_SIGN_IN)) {
             try {
@@ -221,7 +227,7 @@ public class ZhuanGongFen {
 
     /**
      * 识别风控验证要求：同时兼容 ST 现有 1009 与 GR 的文本提示。
-     * 命中后必须立刻停：不写小时标记，下一轮再试。
+     * 命中后立刻停，并记住今天不再重试（避免切号回来反复调接口）。
      */
     private boolean checkVerify(JSONObject jo) {
         if (jo == null) {
@@ -229,13 +235,15 @@ public class ZhuanGongFen {
         }
         if (MessageUtil.isSecurityVerify(jo)) {
             hitVerifyThisRound = true;
-            Log.member("赚工分: 触发风控验证，本轮中止，下轮再试");
+            Status.flagToday(FLAG_RISK_STOP);
+            Log.member("赚工分: 触发风控验证，已记住今天不再跑");
             return true;
         }
         String text = jo.toString();
         if (text.contains("请进行验证") || text.contains("操作安全")) {
             hitVerifyThisRound = true;
-            Log.member("赚工分: 触发风控验证，本轮中止，下轮再试");
+            Status.flagToday(FLAG_RISK_STOP);
+            Log.member("赚工分: 触发风控验证，已记住今天不再跑");
             return true;
         }
         return false;
@@ -254,7 +262,8 @@ public class ZhuanGongFen {
         }
         if (raw.contains("请进行验证") || raw.contains("操作安全")) {
             hitVerifyThisRound = true;
-            Log.member("赚工分: 触发风控验证，本轮中止，下轮再试");
+            Status.flagToday(FLAG_RISK_STOP);
+            Log.member("赚工分: 触发风控验证，已记住今天不再跑");
             return true;
         }
         return false;

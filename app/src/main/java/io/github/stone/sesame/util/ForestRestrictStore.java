@@ -17,7 +17,7 @@ import io.github.stone.sesame.util.idMap.UserIdMap;
 public final class ForestRestrictStore {
 
     private static final String FILE_NAME = "forest_restrict.json";
-    private static final Pattern DAYS = Pattern.compile("请\\s*(\\d+)\\s*天后再试");
+    private static final Pattern DAYS = Pattern.compile("请\\s*(\\d+)\\s*天?后再试");
 
     private ForestRestrictStore() {
     }
@@ -28,8 +28,12 @@ public final class ForestRestrictStore {
 
     /** 记录一次受限；按提示里的“请X天后再试”推算到期时间，解析不到默认 1 天。 */
     public static synchronized void record(String tip) {
+        record(UserIdMap.getCurrentUid(), tip);
+    }
+
+    /** 记录指定账号一次受限（显式 uid，避免切号时落到当前登录账号）。 */
+    public static synchronized void record(String uid, String tip) {
         try {
-            String uid = UserIdMap.getCurrentUid();
             if (uid == null || uid.isEmpty()) {
                 return;
             }
@@ -196,10 +200,14 @@ public final class ForestRestrictStore {
         }
     }
 
-    /** 解除受限（清除记录）。 */
+    /** 解除受限（清除当前账号记录）。 */
     public static synchronized void clear() {
+        clear(UserIdMap.getCurrentUid());
+    }
+
+    /** 解除指定账号的受限记录。 */
+    public static synchronized void clear(String uid) {
         try {
-            String uid = UserIdMap.getCurrentUid();
             if (uid == null || uid.isEmpty()) {
                 return;
             }

@@ -59,6 +59,7 @@ import io.github.stone.sesame.entity.AlipayWelfareFundTaskList;
 import io.github.stone.sesame.entity.AlipayGoldTicketTaskList;
 import io.github.stone.sesame.entity.AlipayUser;
 import io.github.stone.sesame.entity.IdAndName;
+import io.github.stone.sesame.ui.nativeui.FieldDepend;
 import io.github.stone.sesame.ui.nativeui.FieldGroupMap;
 import io.github.stone.sesame.ui.nativeui.UiKit;
 import io.github.stone.sesame.util.FileUtil;
@@ -1666,6 +1667,11 @@ public class NativeModelConfigActivity extends BaseActivity {
     /** 子字段跟随父开关显隐，与网页 dependsOn 一致 */
     private boolean isVisible(ModelField<?> field) {
         if (field == null || field.isHidden()) {
+            return false;
+        }
+        // 值依赖：如「支付宝种子列表」只在种子来源=支付宝种子时显示
+        if (FieldDepend.hiddenByValue(field.getCode(),
+                code -> curModel == null ? null : curModel.getFields().get(code))) {
             return false;
         }
         String parentCode = field.getParentCode();

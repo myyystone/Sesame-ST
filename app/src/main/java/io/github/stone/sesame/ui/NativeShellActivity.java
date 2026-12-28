@@ -198,6 +198,7 @@ public class NativeShellActivity extends BaseActivity {
         if (index == 4 && pages[4] == null) {
             pages[4] = createSettingsPage();
         }
+        boolean fromOtherTab = current != index;
         int selected = color(R.color.st_nav_selected);
         int normal = color(R.color.st_nav_normal);
 
@@ -224,7 +225,7 @@ public class NativeShellActivity extends BaseActivity {
             stopHomeRefresh();
         }
         if (index == 4 && settingsPage != null) {
-            settingsPage.onShown();
+            settingsPage.onShown(fromOtherTab);
         }
         if (index == 3) {
             buildDdPage();

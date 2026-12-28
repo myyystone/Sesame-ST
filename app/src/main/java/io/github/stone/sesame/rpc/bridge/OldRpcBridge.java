@@ -6,8 +6,10 @@ import io.github.stone.sesame.data.RuntimeInfo;
 import io.github.stone.sesame.entity.RpcEntity;
 import io.github.stone.sesame.hook.ApplicationHook;
 import io.github.stone.sesame.data.SettingsStore;
+import io.github.stone.sesame.model.base.TaskCommon;
 import io.github.stone.sesame.rpc.intervallimit.RpcIntervalLimit;
 import io.github.stone.sesame.util.*;
+import io.github.stone.sesame.util.idMap.UserIdMap;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -84,6 +86,7 @@ public class OldRpcBridge implements RpcBridge {
         int id = rpcEntity.hashCode();
         String method = rpcEntity.getRequestMethod();
         String args = rpcEntity.getRequestData();
+        final String requestUid = UserIdMap.getCurrentUid();
         try {
             int count = 0;
             do {
@@ -169,6 +172,17 @@ public class OldRpcBridge implements RpcBridge {
                     String resultStr = (String) getResponseMethod.invoke(resp);
                     JSONObject resultObject = new JSONObject(resultStr);
                     rpcEntity.setResponseObject(resultObject, resultStr);
+                    try {
+                        String resultDesc = resultObject.optString("resultDesc", "");
+                        if (resultDesc.isEmpty()) {
+                            resultDesc = resultObject.optString("errorMessage", "");
+                        }
+                        if (resultDesc.isEmpty()) {
+                            resultDesc = resultStr;
+                        }
+                        TaskCommon.checkForestRestrictFromRpc(method, resultDesc, requestUid);
+                    } catch (Throwable ignored) {
+                    }
                     if (resultObject.optString("memo", "").contains("系统繁忙")) {
                         ApplicationHook.setOffline(true);
                         NotificationUtil.updateStatusText("系统繁忙，可能需要滑动验证");
