@@ -168,6 +168,15 @@ public class GameCenter {
             Log.i("游戏中心🎮[本轮全部处理完成" + (slot != null ? "，时间段=" + slotLabel(slot) : "") + "]");
         } else {
             Log.i("游戏中心🎮[本轮执行完毕，有未完成项" + (slot != null ? "，本时间段(" + slotLabel(slot) + ")不再重复运行" : "") + "]");
+            StringBuilder leftSteps = new StringBuilder();
+            for (int i = 0; i < infoStepFailed.size(); i++) {
+                if (i > 0) {
+                    leftSteps.append('、');
+                }
+                leftSteps.append(infoStepFailed.get(i));
+            }
+            io.github.stone.sesame.util.ModuleStats.addLeft("游戏中心：还有未完成项"
+                    + (leftSteps.length() > 0 ? "：" + leftSteps : ""));
         }
         String info = buildInfoLine(allHandled);
         RuntimeInfo.getInstance().put(INFO_KEY, info);

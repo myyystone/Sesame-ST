@@ -8,10 +8,17 @@
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
 
     <uses-permission
         android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
         tools:ignore="ScopedStorage" />
+
+    <!-- P19（D54/D56）：让 App 进程能查到支付宝（拉起兜底“启动界面”需要包可见性） -->
+    <queries>
+        <package android:name="com.eg.android.AlipayGphone" />
+    </queries>
 
     <application
         android:allowBackup="true"
@@ -109,6 +116,12 @@
             android:resizeableActivity="true"
             tools:targetApi="n" />
 
+        <activity
+            android:name="io.github.stone.sesame.ui.NativeTodayActivity"
+            android:exported="false"
+            android:resizeableActivity="true"
+            tools:targetApi="n" />
+
         <receiver
             android:name="io.github.stone.sesame.dingtalk.DdAutoRecoveryReceiver"
             android:enabled="true"
@@ -118,6 +131,26 @@
             </intent-filter>
             <intent-filter>
                 <action android:name="com.alibaba.android.rimet.sesame.dd.recovery" />
+            </intent-filter>
+        </receiver>
+
+        <!-- P19（D54）：低频存活巡检——每 15 分钟叫醒 App 探一下支付宝在不在，不在就拉起（不响铃、不震动） -->
+        <receiver
+            android:name="io.github.stone.sesame.ui.KeepAliveReceiver"
+            android:enabled="true"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="io.github.stone.sesame.keepalive.liveness" />
+            </intent-filter>
+        </receiver>
+
+        <!-- P19（D56 配套）：秒杀唤醒定时——整点前 60 秒叫醒 App，支付宝不在就拉起 -->
+        <receiver
+            android:name="io.github.stone.sesame.ui.SecKillWakeReceiver"
+            android:enabled="true"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="io.github.stone.sesame.seckill.wake" />
             </intent-filter>
         </receiver>
 

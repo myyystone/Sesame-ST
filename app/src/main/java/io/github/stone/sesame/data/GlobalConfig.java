@@ -58,7 +58,7 @@ public final class GlobalConfig {
             "AntOcean|AntOceanFishBlackList",
             "AntOrchard|AntOrchardTaskList",
             "AntOrchard|AntOrchardDrawTaskList",
-            "AntOrchard|GoldenBeansTaskList",
+            "GoldenBeansModule|GoldenBeansTaskList",
             "AntSports|AntSportsTaskList",
             "AntStall|AntStallTaskList",
             // 单向好友名单：每个账号的"对方已删你"名单各不相同，必须独立，不能跟随全局
@@ -68,17 +68,25 @@ public final class GlobalConfig {
             "FriendModel|pendingList"
     ));
 
+    /** 从农场迁到独立金豆模块的字段（只搬字段归属，不改字段代码和值）。 */
+    private static final String[] GOLDEN_BEANS_ORCHARD_FIELDS = {
+            "goldenBeans", "goldenBeansTask", "AutoGoldenBeansTaskList", "GoldenBeansTaskList",
+            "GoldenBeansGameCenter", "goldenBeansMallExchange", "GoldenBeansMallItemList",
+            "goldenBeanExchangeManure", "goldenBeanDailyManureLimit", "goldenBeanReserveManure"
+    };
+
+    /** 从会员迁到独立金豆模块的炼金金豆字段。 */
+    private static final String[] GOLDEN_BEANS_MEMBER_FIELDS = {
+            "sesameAlchemyGoldenBean", "sesameAlchemyGoldBeanGame", "sesameAlchemyBeanExchange",
+            "sesameAlchemyBeanLimit", "sesameAlchemyReserveZml"
+    };
+
     /**
      * 明确不进全局的普通配置字段：各账号自己的令牌 / 私人网址。
      * 按钮、只读文字、网址展示类字段按类型（EMPTY / READ_TEXT / URL_TEXT）自动跳过，无需逐个登记。
+     * 原种花大作战的 5 个键（口令池网址 / 手动令牌）已随 D52 下架删除，当前无条目。
      */
-    private static final Set<String> GLOBAL_EXCLUDED_KEYS = new HashSet<>(Arrays.asList(
-            "OtherTask|flowerAssistListUrl",
-            "OtherTask|flowerAssistPushUrl",
-            "OtherTask|flowerRecordPushUrl",
-            "OtherTask|flowerManualSecret",
-            "OtherTask|flowerManualToken"
-    ));
+    private static final Set<String> GLOBAL_EXCLUDED_KEYS = Collections.emptySet();
 
     private static final Map<String, String> values = new ConcurrentHashMap<>();
     private static final Map<String, InheritState> inheritCache = new ConcurrentHashMap<>();
@@ -136,6 +144,11 @@ public final class GlobalConfig {
                     }
                     values.put(k, String.valueOf(map.opt(k)));
                 }
+                // v21242（T-17）：把金豆字段从农场/会员迁到独立模块，并清掉旧 goldenbeans 残留组。
+                boolean goldenBeansMigrated = migrateGoldenBeansValues(values);
+                if (goldenBeansMigrated) {
+                    dirty = true;
+                }
                 // v21179（P4）：旧「施肥合并（219保底204）」全局值迁移为「常规施肥方式」
                 String oldSpread = values.remove("AntOrchard|orchardBreakthrough219");
                 if (oldSpread != null) {
@@ -145,7 +158,13 @@ public final class GlobalConfig {
                     dirty = true;
                 }
                 if (dirty) {
+                    if (goldenBeansMigrated) {
+                        backupGlobalGoldenBeansOnce(file);
+                    }
                     writeGlobal();
+                    if (goldenBeansMigrated) {
+                        Log.record("金豆配置迁移♻️全局配置已迁移到 GoldenBeansModule，旧 goldenbeans 已移除");
+                    }
                 }
             }
         } catch (Exception ignored) {
@@ -154,6 +173,55 @@ public final class GlobalConfig {
 
     public static String get(String modelCode, String fieldCode) {
         return read().get(key(modelCode, fieldCode));
+    }
+
+    /** 全局 values 中的金豆键迁移；返回是否发生过迁移。 */
+    private static boolean migrateGoldenBeansValues(Map<String, String> values) {
+        boolean changed = false;
+        for (String field : GOLDEN_BEANS_ORCHARD_FIELDS) {
+            changed |= moveGoldenBeansValue(values, "AntOrchard|" + field, "GoldenBeansModule|" + field);
+        }
+        for (String field : GOLDEN_BEANS_MEMBER_FIELDS) {
+            changed |= moveGoldenBeansValue(values, "AntMember|" + field, "GoldenBeansModule|" + field);
+        }
+        String oldEnable = values.get("AntOrchard|enable");
+        if (oldEnable != null && !values.containsKey("GoldenBeansModule|enable")) {
+            values.put("GoldenBeansModule|enable", oldEnable);
+            changed = true;
+        }
+        for (String k : new java.util.ArrayList<>(values.keySet())) {
+            if (k != null && k.startsWith("goldenbeans|")) {
+                values.remove(k);
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    private static boolean moveGoldenBeansValue(Map<String, String> values, String oldKey, String newKey) {
+        if (!values.containsKey(oldKey)) {
+            return false;
+        }
+        String oldValue = values.remove(oldKey);
+        if (oldValue != null && !values.containsKey(newKey)) {
+            values.put(newKey, oldValue);
+        }
+        return true;
+    }
+
+    private static void backupGlobalGoldenBeansOnce(File file) {
+        try {
+            File backup = new File(file.getParentFile(), file.getName() + ".bak_v21242_goldenbeans");
+            if (backup.exists()) {
+                return;
+            }
+            String text = FileUtil.readFromFile(file);
+            if (text != null && !text.isEmpty()) {
+                FileUtil.write2File(text, backup);
+            }
+        } catch (Throwable t) {
+            Log.printStackTrace(TAG, t);
+        }
     }
 
     /**

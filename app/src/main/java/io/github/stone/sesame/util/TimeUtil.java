@@ -199,13 +199,48 @@ public class TimeUtil {
         return Calendar.getInstance();
     }
 
+    /** 本线程「主动等待」计时作用域：sleep() 累计其中的节流/固定停留时长，收尾从墙钟里扣掉。 */
+    private static final ThreadLocal<WaitScope> WAIT_SCOPE = new ThreadLocal<>();
+
+    /** 一次模块执行的等待累计；parent 支持同线程嵌套（内层结束后恢复外层）。 */
+    public static final class WaitScope {
+        final WaitScope parent;
+        long waitedMs;
+
+        WaitScope(WaitScope parent) {
+            this.parent = parent;
+        }
+    }
+
+    /** 开启等待计时作用域；返回句柄供收尾读取并恢复外层。 */
+    public static WaitScope beginWaitScope() {
+        WaitScope scope = new WaitScope(WAIT_SCOPE.get());
+        WAIT_SCOPE.set(scope);
+        return scope;
+    }
+
+    /** 收尾：返回本作用域累计的等待毫秒数，并恢复外层作用域。 */
+    public static long endWaitScope(WaitScope scope) {
+        if (scope == null) {
+            return 0L;
+        }
+        WAIT_SCOPE.set(scope.parent);
+        return Math.max(0L, scope.waitedMs);
+    }
+
     public static void sleep(long millis) {
         io.github.stone.sesame.data.task.ModelTask.checkCancelled();
+        WaitScope scope = WAIT_SCOPE.get();
+        long waitStart = scope == null ? 0L : System.nanoTime();
         try {
             Thread.sleep(millis);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new io.github.stone.sesame.data.task.TaskCancelledException();
+        } finally {
+            if (scope != null) {
+                scope.waitedMs += Math.max(0L, (System.nanoTime() - waitStart) / 1_000_000L);
+            }
         }
         io.github.stone.sesame.data.task.ModelTask.checkCancelled();
     }

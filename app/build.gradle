@@ -1,5 +1,65 @@
 apply plugin: 'com.android.application'
 
+// 读取仓库自身的 Git 信息。直接读 .git 下的 HEAD/ref，不依赖 Gradle 进程的 PATH 或当前工作目录。
+// 旧实现调用 git 命令并把异常静默吞掉，构建进程环境不同时会悄悄写 unknown。
+def readRepoGitInfo = { File repoDir ->
+    def head = "unknown"
+    def branch = "unknown"
+    try {
+        def gitDir = new File(repoDir, ".git")
+        if (gitDir.isFile()) {
+            def pointer = gitDir.getText("UTF-8").readLines().find { it.startsWith("gitdir:") }
+            if (pointer != null) {
+                def raw = pointer.substring("gitdir:".length()).trim()
+                gitDir = new File(raw)
+                if (!gitDir.isAbsolute()) {
+                    gitDir = new File(repoDir, raw)
+                }
+                gitDir = gitDir.getCanonicalFile()
+            }
+        }
+        if (!gitDir.isDirectory()) {
+            logger.warn("Git 信息读取失败：找不到 .git 目录: ${gitDir}")
+            return [head: head, branch: branch]
+        }
+        def headText = new File(gitDir, "HEAD").getText("UTF-8").trim()
+        if (headText.startsWith("ref: ")) {
+            def ref = headText.substring(5).trim()
+            if (ref.startsWith("refs/heads/")) {
+                branch = ref.substring("refs/heads/".length())
+            }
+            def resolved = null
+            def refFile = new File(gitDir, ref)
+            if (refFile.isFile()) {
+                resolved = refFile.getText("UTF-8").trim()
+            } else {
+                def packed = new File(gitDir, "packed-refs")
+                if (packed.isFile()) {
+                    def line = packed.readLines("UTF-8").find {
+                        it ==~ /^[0-9a-fA-F]{40,64}\s+/ && it.endsWith(" " + ref)
+                    }
+                    if (line != null) {
+                        resolved = line.split(/\s+/)[0]
+                    }
+                }
+            }
+            if (resolved != null && resolved ==~ /^[0-9a-fA-F]{40,64}$/) {
+                head = resolved
+            }
+        } else if (headText ==~ /^[0-9a-fA-F]{40,64}$/) {
+            head = headText
+            branch = "detached"
+        }
+    } catch (Throwable t) {
+        logger.warn("Git 信息读取失败：${t.class.simpleName}: ${t.message}")
+    }
+    if (head == "unknown") {
+        logger.warn("未能读取 Git HEAD；BuildConfig/源码快照将标记 unknown: ${repoDir}")
+    }
+    return [head: head, branch: branch]
+}
+def repoGitInfo = readRepoGitInfo(rootProject.projectDir)
+
 // 本机存在 app/sesame-release.jks 时自动用它签名；仓库不收录该文件，没有则跳过签名
 def releaseKeystore = rootProject.file("app/sesame-release.jks")
 
@@ -13,14 +73,8 @@ android {
         version = "${buildTime}"
         //version = "Dragon"
     }
-    def gitCommitHash = "unknown"
-    def gitBranchName = "unknown"
-    def gitCommitCount = 1
-    try {
-        gitCommitHash = 'git rev-parse --short HEAD'.execute().text.trim()
-        gitBranchName = 'git rev-parse --abbrev-ref HEAD'.execute().text.trim()
-        gitCommitCount = "git rev-list --count HEAD".execute().text.trim().toInteger()
-    } catch (Exception ignored) { }
+    def gitCommitHash = repoGitInfo.head == "unknown" ? "unknown" : repoGitInfo.head.take(7)
+    def gitBranchName = repoGitInfo.branch
     def buildTime = new Date().format("yyyy-MM-dd HH:mm:ss", TimeZone.getTimeZone("Asia/Shanghai"))
 
     compileSdk 34
@@ -156,6 +210,63 @@ dependencies {
     implementation 'org.nanohttpd:nanohttpd:2.3.1'
 }
 
+// ===== 出包自动留源码快照 =====
+// 每成功导出一个 APK，就把当前源码打包到 03_资料/_源码备份/；构建失败或未产出 APK 时不落快照。
+// 文件名：Sesame_ST源码_<yyyyMMdd_HHmmss>_v<versionCode>_<说明>[_兼容版|_Release|_Debug|_Beta|_手工].zip
+// zip 内沿用 Sesame_ST/ 前缀的源码树（排除 .git/build/.gradle/.idea/.vscode/local.properties/.jks/.apk/.iml），
+// 并额外包含 Sesame_ST/_快照信息.txt（版本参数/类型/时间/git HEAD）。
+def writeSourceSnapshot = { String kind ->
+    def vName = (project.findProperty("grrVersionName") ?: "unknown").toString()
+    def vCode = (project.findProperty("grrVersionCode") ?: "0").toString()
+    def rawNote = (project.findProperty("grrVersionNote") ?: "未命名").toString()
+    def note = rawNote.replaceAll('[\\\\/:*?"<>|\\s]+', '_')
+    def stamp = new Date().format("yyyyMMdd_HHmmss", TimeZone.getTimeZone("Asia/Shanghai"))
+    def backupDir = new File(rootProject.projectDir.parentFile, "03_资料/_源码备份")
+    backupDir.mkdirs()
+    def baseName = "Sesame_ST源码_${stamp}_v${vCode}_${note}${kind}"
+    def zipFile = new File(backupDir, baseName + ".zip")
+    int n = 2
+    while (zipFile.exists()) {
+        zipFile = new File(backupDir, baseName + "_" + n + ".zip")
+        n++
+    }
+    def srcDir = rootProject.projectDir
+    def excludeDirs = [".git", ".gradle", ".idea", ".vscode", "build", "captures", "screenshots"] as Set
+    def gitHead = repoGitInfo.head
+    def meta = "版本: v${vCode} (${vName})\n说明: ${rawNote}\n类型: ${kind ? kind.substring(1) : '正常版'}\n打包时间: ${stamp}\ngit HEAD: ${gitHead}\n"
+    def zos = null
+    try {
+        zos = new java.util.zip.ZipOutputStream(new FileOutputStream(zipFile))
+        zos.putNextEntry(new java.util.zip.ZipEntry("Sesame_ST/_快照信息.txt"))
+        zos.write(meta.getBytes("UTF-8"))
+        zos.closeEntry()
+        srcDir.eachFileRecurse { f ->
+            if (!f.isFile()) return
+            def rel = srcDir.toPath().relativize(f.toPath()).toString().replace('\\', '/')
+            def parts = rel.split('/')
+            for (p in parts) { if (excludeDirs.contains(p)) return }
+            def lower = f.name.toLowerCase()
+            if (lower == "local.properties" || lower.endsWith(".apk") || lower.endsWith(".idsig") || lower.endsWith(".iml") || lower.endsWith(".jks") || lower.endsWith(".keystore")) return
+            zos.putNextEntry(new java.util.zip.ZipEntry("Sesame_ST/" + rel))
+            f.withInputStream { ins ->
+                byte[] buf = new byte[8192]
+                int len
+                while ((len = ins.read(buf)) > 0) { zos.write(buf, 0, len) }
+            }
+            zos.closeEntry()
+        }
+        zos.close()
+        println "已保存源码快照: ${zipFile}"
+    } catch (Throwable t) {
+        try { zos?.close() } catch (Throwable ignored) {}
+        if (zipFile.exists()) zipFile.delete()
+        throw t
+    }
+}
+tasks.register("snapshotSourceNow") {
+    doLast { writeSourceSnapshot("_手工") }
+}
+
 // 测试包（STT）只进「02_调试过程」，不再清空/覆盖 01_当前版本 的正式 ST 包
 tasks.register("exportBetaApk") {
     dependsOn "assembleBetaDebug"
@@ -173,6 +284,7 @@ tasks.register("exportBetaApk") {
         def name = "芝麻粒-STT-v${vName}(v${vCode}_${note}_Debug).apk"
         new File(procDir, name).bytes = apk.bytes
         println "已保存测试包: ${new File(procDir, name)}"
+        writeSourceSnapshot("_Beta")
     }
 }
 // 日常/归档默认出包：只出 Normal（正常版）Release；Compatible（兼容版）按需另跑 exportCompatibleApk。
@@ -206,6 +318,7 @@ tasks.register("exportNormalApk") {
             new File(outDir, name).bytes = normal.bytes
             new File(procDir, name).bytes = normal.bytes
             println "已生成当前版(正常): ${new File(outDir, name)}"
+            writeSourceSnapshot("")
         }
     }
 }
@@ -229,6 +342,7 @@ tasks.register("exportCompatibleApk") {
         def name = "芝麻粒-ST-v${vName}(v${vCode}_${note}_兼容版).apk"
         new File(outDir, name).bytes = compat.bytes
         println "已生成当前版(兼容): ${new File(outDir, name)}"
+        writeSourceSnapshot("_兼容版")
     }
 }
 tasks.register("exportNormalRelease") {
@@ -252,6 +366,7 @@ tasks.register("exportNormalRelease") {
     def mb = String.format("%.2f", apk.length() / 1024.0 / 1024.0)
     println "已生成 Release 版: ${dest}"
     println "Release APK 大小: ${mb} MB"
+    writeSourceSnapshot("_Release")
   }
 }
 // 调试排查用：出 Debug 包（不裁剪、带调试信息，体积大但崩溃堆栈完整）。
@@ -275,5 +390,6 @@ tasks.register("exportNormalDebug") {
         def dest = new File(outDir, "芝麻粒-ST-v${grrVersionName}(v${grrVersionCode}_${note}_Debug).apk")
         dest.bytes = apk.bytes
         println "已生成 Debug 版: ${dest}"
+        writeSourceSnapshot("_Debug")
     }
 }

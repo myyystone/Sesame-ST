@@ -106,6 +106,7 @@ public class NativeShellActivity extends BaseActivity {
             {"farm", "庄园", "farm"},
             {"stall", "新村", "stall"},
             {"orchard", "农场", "orchard"},
+            {"goldenbeans", "金豆", "goldenbeans"},
             {"protect", "保护", "protect"},
             {"dodo", "物种", "dodo"},
             {"ocean", "海洋", "ocean"},
@@ -267,6 +268,17 @@ public class NativeShellActivity extends BaseActivity {
         super.onResume();
         // 授权后返回时补一次复制（正式包空操作；已复制过则直接返回）
         FileUtil.seedConfigDirectoryIfNeeded();
+        // P19：排存活巡检（15 分钟一次）与秒杀唤醒闹钟（整点前 60 秒）；每次回首页重排一次
+        // 两个各自独立 try/catch：一个失败不拖累另一个
+        try {
+            io.github.stone.sesame.util.LivenessCheck.schedule(this);
+        } catch (Throwable ignored) {
+        }
+        try {
+            io.github.stone.sesame.ui.SecKillWake.rescheduleFromConfig(this);
+        } catch (Throwable ignored) {
+        }
+        refreshExactAlarmBanner();
         syncStoragePermission();
         if (current == 0) {
             startHomeRefresh();
@@ -305,6 +317,21 @@ public class NativeShellActivity extends BaseActivity {
                 settingsPage.onShown();
             }
         }
+    }
+
+    /** 秒杀唤醒缺「闹钟和提醒」权限、且确实配置了秒杀时间点时，首页显示一行去开启提示。 */
+    private void refreshExactAlarmBanner() {
+        View banner = findViewById(R.id.st_home_exact_banner);
+        if (banner == null) {
+            return;
+        }
+        boolean show = false;
+        try {
+            show = io.github.stone.sesame.ui.SecKillWake.needsExactAlarmPermission(this)
+                    && !io.github.stone.sesame.ui.SecKillWake.readTimesFromConfig().isEmpty();
+        } catch (Throwable ignored) {
+        }
+        banner.setVisibility(show ? View.VISIBLE : View.GONE);
     }
 
     @Override
@@ -1852,6 +1879,11 @@ public class NativeShellActivity extends BaseActivity {
     };
 
     private void buildHomePage() {
+        View todayEntry = findViewById(R.id.st_home_today_entry);
+        if (todayEntry != null) {
+            todayEntry.setOnClickListener(v ->
+                    startActivity(new android.content.Intent(this, NativeTodayActivity.class)));
+        }
         View prev = findViewById(R.id.st_home_stat_prev);
         if (prev != null) {
             prev.setOnClickListener(v -> stepStat(-1));
@@ -1864,6 +1896,11 @@ public class NativeShellActivity extends BaseActivity {
         View permBanner = findViewById(R.id.st_home_perm_banner);
         if (permBanner != null) {
             permBanner.setOnClickListener(v -> PermissionUtil.checkOrRequestFilePermissions(this));
+        }
+        View exactBanner = findViewById(R.id.st_home_exact_banner);
+        if (exactBanner != null) {
+            exactBanner.setOnClickListener(v ->
+                    io.github.stone.sesame.ui.SecKillWake.requestExactAlarmPermission(this));
         }
 
         View card = findViewById(R.id.st_home_stats_card);
@@ -1983,6 +2020,81 @@ public class NativeShellActivity extends BaseActivity {
 
         refreshDashboard(uid, nick);
         refreshStats();
+        refreshTodaySummary();
+    }
+
+    /** 今日概览入口：第一行摘要（几个账号有记录），第二行细账（轮数/合计耗时/失败/还剩/更新时间）。 */
+    private void refreshTodaySummary() {
+        TextView summary = findViewById(R.id.st_home_today_summary);
+        TextView detail = findViewById(R.id.st_home_today_detail);
+        int accCount = 0;
+        int leftCount = 0;
+        int totalRuns = 0;
+        int totalFails = 0;
+        int totalCancels = 0;
+        long totalMs = 0L;
+        long latestAt = 0L;
+        try {
+            for (String uid : io.github.stone.sesame.util.AccountOrder.orderedUids()) {
+                org.json.JSONObject raw = io.github.stone.sesame.data.RunTodayStore.readRaw(uid);
+                org.json.JSONObject modules = io.github.stone.sesame.data.RunTodayStore.modulesForToday(raw);
+                if (modules == null || modules.length() == 0) {
+                    continue;
+                }
+                accCount++;
+                if (raw != null) {
+                    long at = raw.optLong("updatedAt", 0L);
+                    if (at > latestAt) {
+                        latestAt = at;
+                    }
+                }
+                java.util.Iterator<String> it = modules.keys();
+                while (it.hasNext()) {
+                    org.json.JSONObject o = modules.optJSONObject(it.next());
+                    if (o == null) {
+                        continue;
+                    }
+                    totalRuns += o.optInt("runs");
+                    totalMs += o.optLong("totalMs");
+                    totalFails += o.optInt("failed");
+                    totalCancels += o.optInt("cancelled");
+                    org.json.JSONArray left = o.optJSONArray("left");
+                    if (left != null && left.length() > 0) {
+                        leftCount++;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        if (accCount > 0) {
+            if (summary != null) {
+                summary.setText(accCount + " 个账号有记录 ›");
+            }
+            if (detail != null) {
+                StringBuilder sb = new StringBuilder();
+                sb.append("共 ").append(totalRuns).append(" 轮");
+                sb.append(" · 合计 ").append(io.github.stone.sesame.util.ModuleStats.formatCost(totalMs));
+                sb.append(" · 失败 ").append(totalFails).append(" 次");
+                if (totalCancels > 0) {
+                    sb.append(" · 中断 ").append(totalCancels).append(" 次");
+                }
+                if (leftCount > 0) {
+                    sb.append(" · 还有 ").append(leftCount).append(" 个模块有事没干完");
+                }
+                if (latestAt > 0L) {
+                    sb.append(" · ").append(new java.text.SimpleDateFormat("HH:mm", java.util.Locale.ROOT)
+                            .format(new java.util.Date(latestAt))).append(" 更新");
+                }
+                detail.setText(sb.toString());
+            }
+        } else {
+            if (summary != null) {
+                summary.setText("今天还没有记录 ›");
+            }
+            if (detail != null) {
+                detail.setText("跑完一轮后显示各模块耗时、失败次数和还剩什么");
+            }
+        }
     }
 
     private void refreshDashboard(String uid, String nick) {

@@ -1856,6 +1856,9 @@ public class AntOcean extends ModelTask {
                 Log.ocean("海洋摸鱼🐟本次共摸鱼" + touchCount + "次获得" + totalEnergy + "g能量");
                 Toast.show("海洋摸鱼🐟获得" + totalEnergy + "g能量");
             }
+            if (remainTouchChance > 0) {
+                io.github.stone.sesame.util.ModuleStats.addLeft("海洋：摸鱼还剩 " + remainTouchChance + " 次没摸");
+            }
 
         } catch (Throwable t) {
             Log.error(TAG, "antfishDrawFish err:");

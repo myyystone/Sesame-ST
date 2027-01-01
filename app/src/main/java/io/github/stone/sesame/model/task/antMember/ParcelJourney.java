@@ -135,6 +135,9 @@ public class ParcelJourney extends ModelTask {
             promo |= doCrossCenterTasks();
             boolean receive = claimAllRewardsAfterTasks(promo);
             int remainingPending = queryPendingTaskRewardAmount();
+            if (remainingPending > 0) {
+                io.github.stone.sesame.util.ModuleStats.addLeft("包裹游历：还有 " + remainingPending + " 个裹力橙待领");
+            }
             int balanceAfter = queryPointBalance();
             int actualGain = (balanceBefore >= 0 && balanceAfter >= balanceBefore)
                     ? (balanceAfter - balanceBefore) : -1;

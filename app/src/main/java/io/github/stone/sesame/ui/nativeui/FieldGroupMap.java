@@ -90,14 +90,6 @@ public final class FieldGroupMap {
         GROUP.put("OtherTask|animalGuessBet", "动物竞猜");
         GROUP.put("OtherTask|animalGuessBetLimit", "动物竞猜");
         GROUP.put("OtherTask|animalGuessPick", "动物竞猜");
-        GROUP.put("OtherTask|flowerEnable", "种花大作战");
-        GROUP.put("OtherTask|flowerAutoTask", "种花大作战");
-        GROUP.put("OtherTask|flowerShareEnable", "种花大作战");
-        GROUP.put("OtherTask|flowerManualToken", "种花大作战");
-        GROUP.put("OtherTask|flowerManualSecret", "种花大作战");
-        GROUP.put("OtherTask|flowerAssistListUrl", "种花大作战");
-        GROUP.put("OtherTask|flowerAssistPushUrl", "种花大作战");
-        GROUP.put("OtherTask|flowerRecordPushUrl", "种花大作战");
         GROUP.put("OtherTask|parcelJourney", "其它任务");
         GROUP.put("OtherTask|haojiaWuyou", "其它任务");
         // 实体红包（P13，love 1.6.9 独立模块并入）
@@ -132,14 +124,9 @@ public final class FieldGroupMap {
         GROUP.put("AntMember|AutoMemberCreditSesameTaskList", "芝麻粒与进度");
         GROUP.put("AntMember|MemberCreditSesameTaskList", "芝麻粒与进度");
         GROUP.put("AntMember|SesameGrowthBehavior", "芝麻粒与进度");
-        GROUP.put("AntMember|sesameAlchemyGoldBeanGame", "炼金与金豆");
-        GROUP.put("AntMember|sesameAlchemy", "炼金与金豆");
-        GROUP.put("AntMember|sesameAlchemySign", "炼金与金豆");
-        GROUP.put("AntMember|sesameAlchemyGoldenBean", "炼金与金豆");
-        GROUP.put("AntMember|sesameAlchemyBeanExchange", "炼金与金豆");
-        GROUP.put("AntMember|sesameAlchemyBeanLimit", "炼金与金豆");
-        GROUP.put("AntMember|sesameAlchemyReserveZml", "炼金与金豆");
-        GROUP.put("AntMember|pointTreasureBox", "炼金与金豆");
+        GROUP.put("AntMember|sesameAlchemy", "炼金");
+        GROUP.put("AntMember|sesameAlchemySign", "炼金");
+        GROUP.put("AntMember|pointTreasureBox", "炼金");
         // 芝麻树（D13，Love 1.6.6 + 1.6.9）
         GROUP.put("AntMember|sesameTreeTask", "芝麻树");
         GROUP.put("AntMember|sesameTreeAutoClean", "芝麻树");
@@ -203,6 +190,7 @@ public final class FieldGroupMap {
         GROUP.put("AntDodo|AutoAntDodoTaskList", "物种任务");
         GROUP.put("AntDodo|AntDodoTaskList", "物种任务");
         GROUP.put("AntDodo|scratchCard", "卡片与道具");
+        GROUP.put("AntDodo|comboRevealEnergy", "卡片与道具");
         GROUP.put("AntDodo|useProp", "卡片与道具");
         GROUP.put("AntDodo|usePropList", "卡片与道具");
         GROUP.put("AntDodo|useCollectTimingType", "卡片与道具");
@@ -256,16 +244,21 @@ public final class FieldGroupMap {
         GROUP.put("AntOrchard|assistFriendList", "抽抽乐与乐园");
         GROUP.put("AntOrchard|drawGameCenterAward", "抽抽乐与乐园");
         GROUP.put("AntOrchard|receiveOrchardGameStay", "抽抽乐与乐园");
-        GROUP.put("AntOrchard|goldenBeans", "金豆夺宝");
-        GROUP.put("AntOrchard|goldenBeansTask", "金豆夺宝");
-        GROUP.put("AntOrchard|AutoGoldenBeansTaskList", "金豆夺宝");
-        GROUP.put("AntOrchard|GoldenBeansTaskList", "金豆夺宝");
-        GROUP.put("AntOrchard|GoldenBeansGameCenter", "金豆夺宝");
-        GROUP.put("AntOrchard|goldenBeansMallExchange", "金豆夺宝");
-        GROUP.put("AntOrchard|GoldenBeansMallItemList", "金豆夺宝");
-        GROUP.put("AntOrchard|goldenBeanExchangeManure", "金豆夺宝");
-        GROUP.put("AntOrchard|goldenBeanDailyManureLimit", "金豆夺宝");
-        GROUP.put("AntOrchard|goldenBeanReserveManure", "金豆夺宝");
+        GROUP.put("GoldenBeansModule|goldenBeans", "金豆夺宝");
+        GROUP.put("GoldenBeansModule|goldenBeansTask", "金豆夺宝");
+        GROUP.put("GoldenBeansModule|AutoGoldenBeansTaskList", "金豆夺宝");
+        GROUP.put("GoldenBeansModule|GoldenBeansTaskList", "金豆夺宝");
+        GROUP.put("GoldenBeansModule|GoldenBeansGameCenter", "金豆夺宝");
+        GROUP.put("GoldenBeansModule|goldenBeansMallExchange", "金豆夺宝");
+        GROUP.put("GoldenBeansModule|GoldenBeansMallItemList", "金豆夺宝");
+        GROUP.put("GoldenBeansModule|goldenBeanExchangeManure", "金豆夺宝");
+        GROUP.put("GoldenBeansModule|goldenBeanDailyManureLimit", "金豆夺宝");
+        GROUP.put("GoldenBeansModule|goldenBeanReserveManure", "金豆夺宝");
+        GROUP.put("GoldenBeansModule|sesameAlchemyGoldenBean", "炼金金豆");
+        GROUP.put("GoldenBeansModule|sesameAlchemyGoldBeanGame", "炼金金豆");
+        GROUP.put("GoldenBeansModule|sesameAlchemyBeanExchange", "炼金金豆");
+        GROUP.put("GoldenBeansModule|sesameAlchemyBeanLimit", "炼金金豆");
+        GROUP.put("GoldenBeansModule|sesameAlchemyReserveZml", "炼金金豆");
         GROUP.put("AntStall|openShopType", "摆摊与清理");
         GROUP.put("AntStall|openShopList", "摆摊与清理");
         GROUP.put("AntStall|closeShop", "摆摊与清理");
@@ -324,6 +317,7 @@ public final class FieldGroupMap {
         GROUP.put("AntForestV2|waterFriendEnergySendChat", "好友互动|好友浇水");
         GROUP.put("AntForestV2|waterFriendEnergyFirst", "好友互动|好友浇水");
         GROUP.put("AntForestV2|doubleWaterFriendEnergy", "好友互动|好友浇水");
+        GROUP.put("AntForestV2|waterFriendTime", "好友互动|好友浇水");
         GROUP.put("AntForestV2|wateredFriendList", "好友互动|好友浇水");
         GROUP.put("AntForestV2|partnerteamWater", "好友互动|合种浇水");
         GROUP.put("AntForestV2|partnerteamWaterNum", "好友互动|合种浇水");
@@ -456,11 +450,12 @@ public final class FieldGroupMap {
         GROUP.put("AntFarm|ornamentsDressUpList", "抽抽乐园");
         GROUP.put("AntFarm|chickenDiary", "抽抽乐园");
 
-        ORDER.put("AntMember", new String[]{"会员任务与积分", "芝麻粒与进度", "芝麻树", "赚工分", "炼金与金豆", "日常签到", "网商福利金", "黄金票"});
+        ORDER.put("AntMember", new String[]{"会员任务与积分", "芝麻粒与进度", "芝麻树", "赚工分", "炼金", "日常签到", "网商福利金", "黄金票"});
         ORDER.put("AntSports", new String[]{"步数与行走", "日常任务与互动", "健康岛", "健康岛兑换", "体育游乐记", "芝麻粒游乐记"});
-        ORDER.put("OtherTask", new String[]{"青春特权", "手动任务", "天天赚现金", "稳当当", "动物竞猜", "种花大作战", "其它任务", "实体红包", "本地主题"});
+        ORDER.put("OtherTask", new String[]{"青春特权", "手动任务", "天天赚现金", "稳当当", "动物竞猜", "其它任务", "实体红包", "本地主题"});
         ORDER.put("AntDodo", new String[]{"物种任务", "卡片与道具", "好友互助"});
-        ORDER.put("AntOrchard", new String[]{"农场任务", "农场施肥", "种植与活动", "抽抽乐与乐园", "金豆夺宝"});
+        ORDER.put("AntOrchard", new String[]{"农场任务", "农场施肥", "种植与活动", "抽抽乐与乐园"});
+        ORDER.put("GoldenBeansModule", new String[]{"金豆夺宝", "炼金金豆"});
         ORDER.put("AntStall", new String[]{"摆摊与清理", "互助与邀请", "任务与建设"});
         ORDER.put("FriendModel", new String[]{"森林好友清理", "单向好友管理", "自动加好友"});
         ORDER.put("AntForestV2", new String[]{"能量收取", "好友互动", "保护地巡护", "卡券使用", "活力兑换", "其它功能", "运行参数"});

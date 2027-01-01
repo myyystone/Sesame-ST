@@ -157,8 +157,22 @@ public enum GameTask {
      * @param eggCount 目标蛋数量
      */
     public void report(String gameType,int eggCount) {
+        report(gameType, eggCount, null);
+    }
+
+    /**
+     * 外部调用：后台异步执行上报任务；结束后回调 afterDone（如森林乐园随后补开宝箱）。
+     * 回调前补发一次上线同步，让厂商把已记账动作回传支付宝。
+     * 回调仅在至少一次上报成功、未被中断且账号未切换时执行；未取到 Token 时不回调。
+     */
+    public void report(String gameType, int eggCount, Runnable afterDone) {
         int totalNeeded = eggCount * (this.requestsPerEgg + 1); // 多1次确保网络请求不会错误
+        final String reportUid = UserIdMap.getCurrentUid();
         new Thread(() -> {
+            if (!java.util.Objects.equals(reportUid, UserIdMap.getCurrentUid())) {
+                Log.record("任务流程⚠️账号已切换，停止上报");
+                return;
+            }
             this.cachedToken = login();
             if (this.cachedToken == null || this.cachedToken.isEmpty()) {
                  Log.i("无法获取⚠️有效的Token，放弃上报任务");
@@ -166,22 +180,56 @@ public enum GameTask {
             }
 
             Log.record("开始执行🚀"+gameType+"游戏任务:目标" + eggCount + "个蛋，需请求" + totalNeeded + "次");
+            int okCount = 0;
+            boolean interrupted = false;
+            boolean accountChanged = false;
             for (int i = 1; i <= totalNeeded; i++) {
+                if (!java.util.Objects.equals(reportUid, UserIdMap.getCurrentUid())) {
+                    Log.record("任务流程⚠️账号已切换，停止上报");
+                    accountChanged = true;
+                    break;
+                }
                 if (!executeSingleReport(gameType,i, totalNeeded)) {
                     // 具体的错误原因已在 executeSingleReport 中详细输出
                     break;
                 }
+                okCount++;
                 if (i < totalNeeded) {
                     try {
                         Thread.sleep(new Random().nextInt(2001) + 1000); // 1000-3000ms随机休眠
                     } catch (InterruptedException e) {
                         Thread.currentThread().interrupt();
+                        interrupted = true;
                         break;
                     }
                 }
             }
             Log.record("任务流程🏁运行结束");
+            if (afterDone != null && okCount > 0 && !interrupted && !accountChanged
+                    && java.util.Objects.equals(reportUid, UserIdMap.getCurrentUid())) {
+                triggerAslkOnline();
+                if (!java.util.Objects.equals(reportUid, UserIdMap.getCurrentUid())) {
+                    Log.record("任务流程⚠️账号已切换，停止上报");
+                    return;
+                }
+                try {
+                    afterDone.run();
+                } catch (Throwable t) {
+                    Log.printStackTrace(t);
+                }
+            }
         }).start();
+    }
+
+    /** 上报成功后补发一次上线请求，触发厂商把已记账的动作进度同步给支付宝。 */
+    private void triggerAslkOnline() {
+        try {
+            String token = login();
+            if (token != null && !token.isEmpty()) {
+                Log.i("游戏上线🔄[" + title + "]");
+            }
+        } catch (Throwable ignored) {
+        }
     }
 
     /**

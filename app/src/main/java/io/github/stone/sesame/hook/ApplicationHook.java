@@ -2437,6 +2437,60 @@ public class ApplicationHook implements IXposedHookLoadPackage, IXposedHookZygot
         // 增强版全通道抓包：OkHttp(HTTP+WebSocket) / Ariver WebSocket & JSAPI / H5 传输层 / HttpURLConnection / WebView(UC)
         MiniProgramCaptureHook.install(classLoader, processName, this::miniDebugEnabled);
         installDeferredNetworkHook();
+        captureHooksInstalled = true;
+    }
+
+    /** P20（D57）：抓包 hook 是否已安装（会话关闭时不卸载类 hook，只卸载类加载监听并复位 WebView 调试） */
+    private static volatile boolean captureHooksInstalled = false;
+
+    /** P20（D57）：抓包开关即会话——监听 settings.json 变化，关→卸载类加载监听＋复位 WebView 调试；开→重装 */
+    private static android.os.FileObserver captureSwitchObserver;
+
+    private void startCaptureSwitchObserver() {
+        if (captureSwitchObserver != null) {
+            return;
+        }
+        try {
+            final String dirPath = io.github.stone.sesame.util.FileUtil.CONFIG_DIRECTORY_FILE.getAbsolutePath();
+            android.os.FileObserver observer = new android.os.FileObserver(dirPath,
+                    android.os.FileObserver.CLOSE_WRITE
+                            | android.os.FileObserver.MOVED_TO
+                            | android.os.FileObserver.CREATE) {
+                @Override
+                public void onEvent(int event, String path) {
+                    if (path != null && !path.endsWith("settings.json")) {
+                        return;
+                    }
+                    try {
+                        io.github.stone.sesame.util.CaptureSwitch.invalidate();
+                        final boolean on = io.github.stone.sesame.util.CaptureSwitch.isMiniProgramEnabled();
+                        runInBackground("Sesame-CaptureSwitch", () -> {
+                            try {
+                                if (on) {
+                                    if (!captureHooksInstalled) {
+                                        hookMiniProgramNetwork();
+                                        Log.mini("小程序抓包开关已打开，抓包 hook 已重装");
+                                    }
+                                } else {
+                                    MiniProgramCaptureHook.resetWebViewDebugging();
+                                    uninstallDeferredNetworkHook();
+                                    Log.mini("小程序抓包开关已关闭：已卸载类加载监听并复位 WebView 调试");
+                                }
+                            } catch (Throwable ignored) {
+                            }
+                        });
+                    } catch (Throwable ignored) {
+                    }
+                }
+            };
+            observer.startWatching();
+            captureSwitchObserver = observer;
+        } catch (Throwable t) {
+            try {
+                Log.err(TAG, "startCaptureSwitchObserver err:", t);
+            } catch (Throwable ignored) {
+            }
+        }
     }
 
     /** 子进程 hook 延迟安装是否已调度（每个进程只调度一次） */
@@ -2452,10 +2506,16 @@ public class ApplicationHook implements IXposedHookLoadPackage, IXposedHookZygot
             return;
         }
         miniHookInstallScheduled = true;
+        startCaptureSwitchObserver();
         Thread t = new Thread(new Runnable() {
             @Override
             public void run() {
-                // 先立即尝试一次：开关已就绪时马上装，避免错过用户进入小游戏的头几秒
+                // P20（D51）：首屏后再延迟 1.5 秒尝试安装，抓包开关本来就开着时也不把 hook 安装挤在冷启动路径上
+                try {
+                    Thread.sleep(1500L);
+                } catch (InterruptedException e) {
+                    return;
+                }
                 if (tryInstallMiniHook()) {
                     return;
                 }
@@ -2969,29 +3029,51 @@ public class ApplicationHook implements IXposedHookLoadPackage, IXposedHookZygot
         return io.github.stone.sesame.util.CaptureSwitch.isMiniProgramEnabled();
     }
 
+    /** P20（D57）：类加载监听的卸载句柄（抓包关闭时必须卸载，否则宿主每次类加载都要过一遍回调） */
+    private static final List<XC_MethodHook.Unhook> deferredLoadClassUnhooks =
+            java.util.Collections.synchronizedList(new java.util.ArrayList<XC_MethodHook.Unhook>());
+
     private void installDeferredNetworkHook() {
-        XC_MethodHook loadClassHook = new XC_MethodHook() {
-            @Override
-            protected void afterHookedMethod(MethodHookParam p) {
-                try {
-                    Object result = p.getResult();
-                    if (result instanceof Class) {
-                        Class<?> loaded = (Class<?>) result;
-                        hookMiniNetworkClass(loaded);
-                        MiniProgramCaptureHook.onClassLoaded(loaded);
+        synchronized (deferredLoadClassUnhooks) {
+            if (!deferredLoadClassUnhooks.isEmpty()) {
+                return;
+            }
+            XC_MethodHook loadClassHook = new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam p) {
+                    try {
+                        Object result = p.getResult();
+                        if (result instanceof Class) {
+                            Class<?> loaded = (Class<?>) result;
+                            hookMiniNetworkClass(loaded);
+                            MiniProgramCaptureHook.onClassLoaded(loaded);
+                        }
+                    } catch (Throwable ignored) {
                     }
+                }
+            };
+            try {
+                deferredLoadClassUnhooks.addAll(XposedBridge.hookAllMethods(ClassLoader.class, "loadClass", loadClassHook));
+            } catch (Throwable ignored) {
+            }
+            try {
+                Class<?> baseDexClassLoader = XposedHelpers.findClass("dalvik.system.BaseDexClassLoader", null);
+                deferredLoadClassUnhooks.addAll(XposedBridge.hookAllMethods(baseDexClassLoader, "loadClass", loadClassHook));
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    /** P20（D57）：卸载全进程类加载监听（未安装时是空操作） */
+    private static void uninstallDeferredNetworkHook() {
+        synchronized (deferredLoadClassUnhooks) {
+            for (XC_MethodHook.Unhook u : deferredLoadClassUnhooks) {
+                try {
+                    u.unhook();
                 } catch (Throwable ignored) {
                 }
             }
-        };
-        try {
-            XposedBridge.hookAllMethods(ClassLoader.class, "loadClass", loadClassHook);
-        } catch (Throwable ignored) {
-        }
-        try {
-            Class<?> baseDexClassLoader = XposedHelpers.findClass("dalvik.system.BaseDexClassLoader", null);
-            XposedBridge.hookAllMethods(baseDexClassLoader, "loadClass", loadClassHook);
-        } catch (Throwable ignored) {
+            deferredLoadClassUnhooks.clear();
         }
     }
 

@@ -93,6 +93,7 @@ public class OldRpcBridge implements RpcBridge {
                 count++;
                 Object resp;
                 try {
+                    io.github.stone.sesame.util.ThrottleFeedback.awaitBefore(method);
                     RpcIntervalLimit.enterIntervalLimit(method);
                     if (rpcCallMethod.getParameterTypes().length == 12) {
                         resp = rpcCallMethod.invoke(
@@ -172,6 +173,11 @@ public class OldRpcBridge implements RpcBridge {
                     String resultStr = (String) getResponseMethod.invoke(resp);
                     JSONObject resultObject = new JSONObject(resultStr);
                     rpcEntity.setResponseObject(resultObject, resultStr);
+                    // v21233 今日概览：每条响应统一识别风控并计数一次（只读识别，不改响应/流程）
+                    try {
+                        MessageUtil.noteRiskFromRpcResponse(method, args, resultStr);
+                    } catch (Throwable ignored) {
+                    }
                     try {
                         String resultDesc = resultObject.optString("resultDesc", "");
                         if (resultDesc.isEmpty()) {
@@ -187,15 +193,24 @@ public class OldRpcBridge implements RpcBridge {
                         ApplicationHook.setOffline(true);
                         NotificationUtil.updateStatusText("系统繁忙，可能需要滑动验证");
                         Log.record("系统繁忙，可能需要滑动验证");
+                        io.github.stone.sesame.util.ThrottleFeedback.onRpcFailure(method);
                         return null;
                     }
                     if (!resultObject.optBoolean("success")
                             && !resultObject.optBoolean("isSuccess")) {
                         rpcEntity.setError();
-                        Log.error("old rpc response | id: " + id + " | method: " + method + " args: " + args + " | data:" + rpcEntity.getResponseString());
+                        // P20（D64）：缺 success 的响应走统一降噪出口（风控/广告位/预期结果不进异常日志，其余截断）
+                        MessageUtil.logRpcResponseWithoutSuccess("old rpc response", id, method, args, rpcEntity.getResponseString());
+                    }
+                    // P19（D55）：桥层退避反馈——成功复位、失败（含 1009）让该接口下次放慢
+                    if (rpcEntity.getHasError()) {
+                        io.github.stone.sesame.util.ThrottleFeedback.onRpcFailure(method);
+                    } else {
+                        io.github.stone.sesame.util.ThrottleFeedback.onRpcSuccess(method);
                     }
                     return rpcEntity;
                 } catch (Throwable t) {
+                    io.github.stone.sesame.util.ThrottleFeedback.onRpcFailure(method);
                     Log.error("old rpc response | id: " + id + " | method: " + method + " get err:");
                 }
                 return null;

@@ -2,7 +2,10 @@ package io.github.stone.sesame.util;
 
 import org.json.JSONObject;
 
+import java.util.Set;
+
 import io.github.stone.sesame.data.ConfigV2;
+import io.github.stone.sesame.model.base.TaskCommon;
 import io.github.stone.sesame.data.ModelFields;
 import io.github.stone.sesame.data.modelFieldExt.SelectModelField;
 import io.github.stone.sesame.model.task.antGame.TaskAlternative;
@@ -10,6 +13,10 @@ import io.github.stone.sesame.model.task.antMember.AntMember;
 import io.github.stone.sesame.util.idMap.UserIdMap;
 
 public class MessageUtil {
+    private static final String[] FAIL_TEXT_FIELDS = {
+            "desc", "resultDesc", "resultView", "memo", "errorMsg", "errorMessage", "resultMsg"
+    };
+
     private static final String TAG = MessageUtil.class.getSimpleName();
     private static final String UNKNOWN_TAG = "Unknown TAG";
 
@@ -51,10 +58,23 @@ public class MessageUtil {
         if (jo == null) {
             return false;
         }
-        return jo.optInt("error") == 1009 || "1009".equals(jo.optString("errorTip", "").trim());
+        boolean hit = jo.optInt("error") == 1009 || "1009".equals(jo.optString("errorTip", "").trim());
+        if (hit) {
+            // v21233：风控计数改由 RPC 桥对每条响应统一记一次（noteRiskFromRpcResponse），这里不再重复计数
+            // P19（D55）：命中风控(1009)时给当前模块整体降速 5 分钟（只降速，不改判定/执行）
+            try {
+                io.github.stone.sesame.model.base.TaskRateLimiter.reportModuleRisk(
+                        ModuleStats.currentModule(), 1000L);
+            } catch (Throwable ignored) {
+            }
+        }
+        return hit;
     }
 
     public static JSONObject newJSONObject(String str) {
+        if (str == null || str.trim().isEmpty()) {
+            return null;
+        }
         try {
             return new JSONObject(str);
         } catch (Throwable t) {
@@ -64,11 +84,333 @@ public class MessageUtil {
         return null;
     }
 
+    // ==================== P20（D64）：错误输出降噪（照 F 3.9.7；只改记不记日志，不改任何判定） ====================
+
+    private static final Set<String> LOG_ONCE_KEYS = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /** 同一 key 每天只打印一次（风控/预期业务结果/繁忙等降噪用） */
+    public static boolean shouldLogOncePerDay(String key) {
+        try {
+            return LOG_ONCE_KEYS.add(Log.getFormatDate() + '#' + key);
+        } catch (Throwable t) {
+            return true;
+        }
+    }
+
+    // ==================== v21233 今日概览：风控分类（类型 / 功能名） ====================
+
+    /** 风控类型：安全验证（1009 编号） */
+    public static final String RISK_KIND_1009 = "1009";
+    /** 风控类型：验证文案（无 1009 编号，但文案要求验证） */
+    public static final String RISK_KIND_TEXT = "text";
+
+    /** 识别验证文案时扫描的字段（只扫这些标准文案字段，不扫整包，避免正常数据误判） */
+    private static final String[] RISK_TEXT_FIELDS = {
+            "errorMessage", "errorMsg", "resultDesc", "resultMsg", "desc", "memo", "msg", "sub_msg"
+    };
+
+    /** 验证文案关键词（与 1009 同等对待的提示语） */
+    private static final String[] RISK_TEXT_KEYWORDS = {
+            "验证后继续", "人气太旺", "请进行验证", "操作安全", "访问被拒绝", "操作频繁", "安全验证"
+    };
+
+    /**
+     * 识别一条响应属于哪类风控：{@link #RISK_KIND_1009} / {@link #RISK_KIND_TEXT} / null（不是风控）。
+     * 只做识别，不计数、不改判定；限流/繁忙（102、系统繁忙）不算风控。
+     * v21238：成功响应一律不算风控（防止正常返回的 desc/memo 里带“安全验证”等字样被误计）。
+     */
+    public static String riskKindOf(JSONObject jo) {
+        if (jo == null) {
+            return null;
+        }
+        if (looksSuccess(jo)) {
+            return null;
+        }
+        if (looksLikeRiskControlFields(jo)) {
+            return RISK_KIND_1009;
+        }
+        JSONObject data = jo.optJSONObject("data");
+        if (data != null && looksLikeRiskControlFields(data)) {
+            return RISK_KIND_1009;
+        }
+        if (containsRiskText(jo) || (data != null && containsRiskText(data))) {
+            return RISK_KIND_TEXT;
+        }
+        return null;
+    }
+
+    /** 响应是否明确成功（success / isSuccess 为真，或 resultCode 为成功码）；成功响应不参与风控识别 */
+    private static boolean looksSuccess(JSONObject jo) {
+        if (jo == null) {
+            return false;
+        }
+        if (jo.optBoolean("success", false) || jo.optBoolean("isSuccess", false)) {
+            return true;
+        }
+        String rc = jo.optString("resultCode", "").trim();
+        return "SUCCESS".equalsIgnoreCase(rc) || "100".equals(rc) || "200".equals(rc) || "00000".equals(rc);
+    }
+
+    private static boolean containsRiskText(JSONObject jo) {
+        for (String field : RISK_TEXT_FIELDS) {
+            String text = jo.optString(field, "");
+            if (text.isEmpty()) {
+                continue;
+            }
+            for (String keyword : RISK_TEXT_KEYWORDS) {
+                if (text.contains(keyword)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 今日概览风控计数（v21233）：RPC 桥每拿到一条响应调用一次，每条响应最多记一次。
+     * 只读识别 + 计数，不改响应内容、不改任何流程；识别失败静默忽略。
+     */
+    public static void noteRiskFromRpcResponse(String method, String requestArgs, String response) {
+        try {
+            if (response == null || response.isEmpty()) {
+                return;
+            }
+            JSONObject jo = new JSONObject(response);
+            String kind = riskKindOf(jo);
+            if (kind == null) {
+                return;
+            }
+            String scene = RiskSceneMap.sceneOf(method, requestArgs);
+            ModuleStats.noteRisk(kind, scene);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 纯识别风控（1009 / 验证后继续 / 人气太旺），不计数、不改判定；风控计数由 RPC 桥统一做（v21233） */
+    private static boolean looksLikeRiskControl(JSONObject jo) {
+        if (jo == null) {
+            return false;
+        }
+        if (looksLikeRiskControlFields(jo)) {
+            return true;
+        }
+        JSONObject data = jo.optJSONObject("data");
+        return data != null && looksLikeRiskControlFields(data);
+    }
+
+    private static boolean looksLikeRiskControlFields(JSONObject jo) {
+        String[] fields = {"error", "errorTip", "code", "resultCode"};
+        for (String field : fields) {
+            if ("1009".equals(jo.optString(field, "").trim())) {
+                return true;
+            }
+        }
+        String msg = jo.optString("errorMessage", "");
+        return msg.contains("验证后继续") || msg.contains("人气太旺");
+    }
+
+    /** 已领取/已完结这类幂等应答不是故障：不打印 */
+    public static boolean isAlreadyDone(JSONObject jo) {
+        if (jo == null) {
+            return false;
+        }
+        for (String field : FAIL_TEXT_FIELDS) {
+            String text = jo.optString(field, "");
+            if (text.isEmpty()) {
+                continue;
+            }
+            if (text.contains("已领取") || text.contains("已完结")
+                    || text.contains("无法重复领取") || text.contains("重复领取")
+                    || text.contains("已经领取") || text.contains("已领完")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 可预期的业务结果：不是程序故障，不进异常日志（照 F 3.9.7：次数上限、饲料槽满、任务未完成、
+     * 今日已满、非好友、小鸡已起床等常态返回）。
+     */
+    public static boolean isExpectedBusinessResult(JSONObject jo) {
+        if (jo == null) {
+            return false;
+        }
+        if ("UNREGISTER".equals(jo.optString("userStatus", "").trim())) {
+            return true;
+        }
+        String[] codeFields = {"resultCode", "errorCode", "code"};
+        for (String field : codeFields) {
+            String code = jo.optString(field, "").trim();
+            switch (code) {
+                case "B_NOT_OPEN_SHOP":
+                case "B_USER_SHOP_OPENING":
+                case "10000801":
+                case "MAP_BRANCH_STATUS_WRONG":
+                case "AE13116030004263":
+                case "2600000021":
+                case "USER_PATROL_CURRENT_NODE_DIFFERENT":
+                case "RAIN_ENERGY_GRANTED_CHANCE_NOT_ENOUGH":
+                case "RAIN_ENERGY_DAILY_CHANCE_NOT_ENOUGH":
+                case "RAIN_ENERGY_GRANT_CHANCE_NOT_ENOUGH":
+                case "RAIN_ENERGY_GRANT_EXCEED":
+                case "TEAM_NOT_ACTIVATED":
+                case "CLUB_MEMBER_TRADE_PROTECT":
+                case "NO_TOUCH_CHANCE":
+                case "CAMP_TRIGGER_ERROR":
+                case "400000004":
+                case "600000027":
+                case "600000028":
+                case "600000031":
+                case "331":
+                case "311":
+                case "3D16":
+                case "DRAW_MACHINE01":
+                case "NPC_ANIMAL05":
+                case "BUSINESS_CONCURRENCE_INTERCEPT":
+                    return true;
+                default:
+            }
+        }
+        for (String field : FAIL_TEXT_FIELDS) {
+            String text = jo.optString(field, "");
+            if (text.contains("次数超过限制") || text.contains("已全部满额")) {
+                return true;
+            }
+            if (text.contains("有效的合约条款不存在") || text.contains("用户资产不足")
+                    || text.contains("暂无可用机会")) {
+                return true;
+            }
+            if (text.contains("非好友") || text.contains("该行动已打卡")
+                    || text.contains("小鸡已经起床")
+                    || text.contains("未绑定淘宝账号") || text.contains("淘宝账户未绑定")) {
+                return true;
+            }
+            if (text.contains("有能量球收取失败") && !jo.optBoolean("retriable", false)) {
+                return true;
+            }
+            if (text.contains("次数超过上限") || text.contains("没有可砸蛋机会")
+                    || text.contains("加饭卡生效中") || text.contains("无状态转换处理")) {
+                return true;
+            }
+            if (text.contains("饲料槽已满") || text.contains("还没吃完")
+                    || text.contains("任务未完成") || text.contains("今日已满")
+                    || text.contains("给Ta一段独处的时间吧") || text.contains("抽奖次数不足")
+                    || text.contains("每天只能赠送一个好友")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 日志里只保留 JSON 前后各 200 字符，避免整包失败应答把错误日志撑爆 */
+    private static String briefJson(String s) {
+        if (s == null) {
+            return "null";
+        }
+        if (s.length() <= 400) {
+            return s;
+        }
+        return s.substring(0, 200) + "...(len=" + s.length() + ")..." + s.substring(s.length() - 200);
+    }
+
+    /** 无明确失败文案时的兜底记录：风控/预期业务结果不再整段打印 JSON */
+    private static void logUnclassifiedFailure(String tag, JSONObject jo) {
+        try {
+            if (jo == null) {
+                return;
+            }
+            if (looksLikeRiskControl(jo)) {
+                if (shouldLogOncePerDay("risk::" + tag)) {
+                    Log.i(tag, "命中风控(1009)，同类响应今日不再打印");
+                }
+                return;
+            }
+            if (isExpectedBusinessResult(jo)) {
+                return;
+            }
+            if (!isServerBusy(jo)) {
+                Log.i(tag, briefJson(jo.toString()));
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /**
+     * RPC 响应缺 success/isSuccess 时统一出口（P20 D64，照 F 3.9.7）：
+     * 风控、广告位、预期业务结果不进异常日志；其余截断请求/响应后记错误。
+     */
+    public static void logRpcResponseWithoutSuccess(String prefix, int id, String method, String request, String response) {
+        JSONObject jo = null;
+        try {
+            jo = new JSONObject(response);
+        } catch (Throwable ignored) {
+        }
+        if (looksLikeRiskControl(jo)) {
+            if (shouldLogOncePerDay("rpc::" + method)) {
+                Log.i("风控1009 | method: " + method + "，同类响应今日不再打印");
+            }
+            Log.debug(prefix + " risk | id: " + id + " | method: " + method + " | args: " + request + " | data: " + response);
+            return;
+        }
+        if (isAdResponse(method, jo)) {
+            Log.debug(prefix + " ad | id: " + id + " | method: " + method + " | data: " + StringUtil.truncate(response, 200));
+            return;
+        }
+        if (isExpectedBusinessResult(jo)) {
+            Log.debug(prefix + " expected | id: " + id + " | method: " + method + " | args: " + request + " | data: " + response);
+            return;
+        }
+        Log.error(prefix + " | id: " + id + " | method: " + method
+                + " args: " + StringUtil.truncate(request, 300) + " | data: " + StringUtil.truncate(response, 300));
+    }
+
+    /** 支付宝广告位 SDK 的响应：无库存/无广告时固定返回 sspErrorMsg，属正常业务态 */
+    private static boolean isAdResponse(String method, JSONObject jo) {
+        if (method != null && method.startsWith("com.alipay.adexchange")) {
+            return true;
+        }
+        return jo != null && jo.has("sspErrorMsg");
+    }
+
     public static void printErrorMessage(String tag, JSONObject jo, String errorMessageField) {
         try {
             String errMsg = tag + " error:";
-            Log.record(errMsg + jo.getString(errorMessageField));
-            Log.error(jo.getString(errorMessageField), jo.toString());
+            String memo = jo.getString(errorMessageField);
+            // P20（D64）：照 F 3.9.7 错误输出降噪（只改记不记日志，不改判定）
+            if (memo.contains(TaskCommon.FOREST_RESTRICT_NOTICE)) {
+                return;
+            }
+            if (isAlreadyDone(jo)) {
+                return;
+            }
+            if (looksLikeRiskControl(jo)) {
+                if (shouldLogOncePerDay("risk::" + tag)) {
+                    Log.i(tag, "命中风控(1009)，同类响应今日不再打印");
+                }
+                return;
+            }
+            if (isExpectedBusinessResult(jo)) {
+                if (shouldLogOncePerDay("expected::" + tag + "::" + memo)) {
+                    Log.i(tag, memo);
+                }
+                return;
+            }
+            if (isUnsupportedRpc(jo)) {
+                if (shouldLogOncePerDay("unsupported::" + tag)) {
+                    Log.error(tag + ", " + briefJson(jo.toString()));
+                }
+                return;
+            }
+            if (isServerBusy(jo)) {
+                if (!shouldLogOncePerDay("busy::" + tag)) {
+                    return;
+                }
+                Log.error(tag + ", " + briefJson(jo.toString()));
+                return;
+            }
+            Log.record(errMsg + memo);
+            Log.error(memo, briefJson(jo.toString()));
         } catch (Throwable t) {
             Log.error(TAG, "printErrorMessage err:");
             Log.printStackTrace(TAG, t);
@@ -273,8 +615,10 @@ public class MessageUtil {
             case "AntFarmChickenChefTaskList":
             case "AntOrchardTaskList":
             case "AntOrchardDrawTaskList":
-            case "GoldenBeansTaskList":
                 Log.farm(message);
+                break;
+            case "GoldenBeansTaskList":
+                Log.goldenBeans(message);
                 break;
             default:
                 Log.other(message);
@@ -405,10 +749,10 @@ public class MessageUtil {
                     }
                     break;
 
-                //农场金豆任务GoldenBeansTaskList
+                // 金豆任务（由独立 GoldenBeansModule 维护）
                 case "GoldenBeansTaskList":
                     if (canAddBlackList) {
-                        MarkTaskBlackList("AntOrchard", listTitle, "农场金豆任务", taskTitle);
+                        MarkTaskBlackList("GoldenBeansModule", listTitle, "金豆任务", taskTitle);
                     }
                     break;
 

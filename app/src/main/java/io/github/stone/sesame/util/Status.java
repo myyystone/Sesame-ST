@@ -199,6 +199,30 @@ public class Status {
     }
 
     /**
+     * 清空黑名单后调用：去掉当前账号的「推荐黑白名单已初始化」今日标记（BlackList::init*），
+     * 下次模块运行会重新自动设置推荐黑白名单，避免黑名单清空后当天不再重建、任务走弯路。
+     */
+    public static synchronized int clearBlackListInitFlags() {
+        try {
+            java.util.List<String> toRemove = new java.util.ArrayList<>();
+            for (String tag : INSTANCE.flagLogList) {
+                if (tag != null && tag.startsWith("BlackList::init")) {
+                    toRemove.add(tag);
+                }
+            }
+            if (!toRemove.isEmpty()) {
+                INSTANCE.flagLogList.removeAll(toRemove);
+                save();
+                Log.record("清空黑名单♻️已清除推荐黑白名单初始化标记 " + toRemove.size() + " 项（下次运行自动重设）");
+                return toRemove.size();
+            }
+        } catch (Throwable t) {
+            Log.printStackTrace(t);
+        }
+        return 0;
+    }
+
+    /**
      * 模块(类名) → 该模块使用的今日标记前缀。强制执行时只清对应模块的标记，
      * 不波及其他模块。未列出的模块不清（避免误清）。
      */
@@ -217,6 +241,7 @@ public class Status {
         MODULE_FLAG_PREFIXES.put("AntInsurance", new String[]{"insurance::"});
         MODULE_FLAG_PREFIXES.put("SesameAlchemy", new String[]{"SesameAlchemy::"});
         MODULE_FLAG_PREFIXES.put("GoldenBean", new String[]{"GoldenBean::"});
+        MODULE_FLAG_PREFIXES.put("GoldenBeansModule", new String[]{"GoldenBean::", "SesameAlchemy::zhima", "SesameAlchemy::gameUnknown_"});
         MODULE_FLAG_PREFIXES.put("MerchantService", new String[]{"kmdk::", "zcj::"});
     }
 

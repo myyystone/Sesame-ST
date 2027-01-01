@@ -29,8 +29,8 @@ import io.github.stone.sesame.util.idMap.GoldenBeansTaskListMap;
  *     <li>炼金金豆夺宝：完成任务领奖（finishTask + receiveTaskAward，黑名单与农场金豆夺宝共用）</li>
  *     <li>炼金金豆夺宝：芝麻粒换金豆（manureExchange，1芝麻=80金豆，支持当日兑换上限与剩余芝麻粒下限）</li>
  * </ul>
- * 风控：每日去重/服务端状态判断/循环限速/死循环保护；结果写 other.log（会员），诊断写 runtime 日志。
- * 任务黑名单直接复用芭芭农场「金豆任务 | 黑名单列表」（GoldenBeansTaskList），两处共用一套配置。
+ * 风控：每日去重/服务端状态判断/循环限速/死循环保护；普通炼金写会员日志，炼金金豆写金豆日志。
+ * 炼金金豆任务黑名单由独立 GoldenBeansModule 的「金豆任务 | 黑名单列表」统一维护。
  */
 public class SesameAlchemy {
 
@@ -41,29 +41,32 @@ public class SesameAlchemy {
      *
      * @param doAlchemy      自动炼金（消耗芝麻粒）
      * @param doSign         炼金每日签到（sceneCode=alchemy）
-     * @param doGoldenBean   炼金金豆夺宝任务签到领奖（bizType=ZHIMA）
-     * @param goldenBeanList 金豆任务黑名单（与农场金豆夺宝共用 GoldenBeansTaskList）
-     * @param doExchange     芝麻粒换金豆（消耗芝麻粒）
-     * @param dailyLimit     当日兑换芝麻粒上限（0=不限制）
-     * @param reserveZml     剩余芝麻粒下限（0=不限制）
      * @param doPointBox     芝麻积分主页宝箱
      */
     public static void run(boolean doAlchemy, boolean doSign,
-                           boolean doGoldenBean, Set<String> goldenBeanList,
-                           boolean doExchange, int dailyLimit, int reserveZml,
                            boolean doPointBox) {
         try {
             if (doAlchemy || doSign) {
                 alchemy(doSign, doAlchemy);
-            }
-            if (doGoldenBean || zhimaGameEnabled || doExchange) {
-                goldenBean(doGoldenBean, zhimaGameEnabled, goldenBeanList, doExchange, dailyLimit, reserveZml);
             }
             if (doPointBox) {
                 pointTreasureBox();
             }
         } catch (Throwable t) {
             Log.error(TAG, "run err:");
+            Log.printStackTrace(TAG, t);
+        }
+    }
+
+    /**
+     * 炼金金豆独立入口，由 GoldenBeansModule 调用；普通芝麻炼金仍走 {@link #run}。
+     */
+    public static void runGoldenBean(boolean doTask, Set<String> goldenBeanList, boolean doExchange,
+                                     int dailyLimit, int reserveZml) {
+        try {
+            goldenBean(doTask, zhimaGameEnabled, goldenBeanList, doExchange, dailyLimit, reserveZml);
+        } catch (Throwable t) {
+            Log.error(TAG, "runGoldenBean err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -442,7 +445,7 @@ public class SesameAlchemy {
             // 金豆苗收取：调 index 时服务端自动结算，sproutCollectedDelta 为本轮收取量
             int sproutDelta = index.optInt("sproutCollectedDelta", 0);
             if (sproutDelta > 0) {
-                Log.member("炼金金豆🌱金豆苗收取#获得[" + sproutDelta + "金豆]");
+                Log.goldenBeans("炼金金豆🌱金豆苗收取#获得[" + sproutDelta + "金豆]");
             }
 
             if (doTask) {
@@ -493,7 +496,7 @@ public class SesameAlchemy {
             }
             GoldenBeansTaskListMap.save();
             Status.flagToday("BlackList::initAlchemyGB");
-            Log.member("同步任务🉑炼金金豆任务列表(与农场金豆共用黑名单)");
+            Log.goldenBeans("同步任务🉑炼金金豆任务列表(与农场金豆共用黑名单)");
         } catch (Throwable t) {
             Log.error(TAG, "syncGoldenBeanTaskList err:");
             Log.printStackTrace(TAG, t);
@@ -533,7 +536,7 @@ public class SesameAlchemy {
                     }
                 }
             }
-            Log.member("炼金金豆🎁每日签到#获得[" + awardCount + "金豆]");
+            Log.goldenBeans("炼金金豆🎁每日签到#获得[" + awardCount + "金豆]");
             return true;
         } catch (Throwable t) {
             Log.error(TAG, "zhimaSign err:");
@@ -800,7 +803,7 @@ public class SesameAlchemy {
             TimeUtil.sleep(500);
             MessageUtil.checkResultCodeAndMarkTaskBlackList("GoldenBeansTaskList", title, jo);
             if (MessageUtil.checkSuccess(TAG, jo)) {
-                Log.member("炼金金豆🧾完成任务[" + title + "]" + progress);
+                    Log.goldenBeans("炼金金豆🧾完成任务[" + title + "]" + progress);
                 return true;
             }
         } catch (Throwable t) {
@@ -820,7 +823,7 @@ public class SesameAlchemy {
             MessageUtil.checkResultCodeAndMarkTaskBlackList("GoldenBeansTaskList", title, jo);
             if (MessageUtil.checkSuccess(TAG, jo)) {
                 int recvGot = jo.optInt("incAwardCount", 0);
-                Log.member("炼金金豆🎁领取奖励[" + title + "]#获得[" + recvGot + "金豆]");
+                Log.goldenBeans("炼金金豆🎁领取奖励[" + title + "]#获得[" + recvGot + "金豆]");
                 return true;
             }
         } catch (Throwable t) {
@@ -900,7 +903,7 @@ public class SesameAlchemy {
             }
             int manureCost = jo.optInt("manureCost", 0);
             int newRemainQuota = jo.optInt("remainQuota", -1);
-            Log.member("炼金金豆💰芝麻粒换金豆#消耗[" + manureCost + "芝麻粒]获得[" + beanDelta + "金豆]"
+            Log.goldenBeans("炼金金豆💰芝麻粒换金豆#消耗[" + manureCost + "芝麻粒]获得[" + beanDelta + "金豆]"
                     + (newRemainQuota >= 0 ? "#今日剩余额度[" + newRemainQuota + "]" : ""));
         } catch (Throwable t) {
             Log.error(TAG, "exchangeManure err:");

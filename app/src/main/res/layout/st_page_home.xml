@@ -63,6 +63,38 @@
                 android:textSize="12.5sp" />
         </LinearLayout>
 
+        <!-- 秒杀唤醒：缺「闹钟和提醒」权限且配置了秒杀时间点时显示，点整条去系统设置开启 -->
+        <LinearLayout
+            android:id="@+id/st_home_exact_banner"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
+            android:background="@drawable/st_bg_permission_hint"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingLeft="12dp"
+            android:paddingTop="9dp"
+            android:paddingRight="12dp"
+            android:paddingBottom="9dp"
+            android:visibility="gone">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="秒杀唤醒需要「闹钟和提醒」权限，否则整点前可能叫不醒"
+                android:textColor="#AD6800"
+                android:textSize="12.5sp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginLeft="8dp"
+                android:text="去开启 ›"
+                android:textColor="#1677FF"
+                android:textSize="12.5sp" />
+        </LinearLayout>
+
         <!-- 激活状态 -->
         <LinearLayout
             android:id="@+id/st_home_status_card"
@@ -192,6 +224,65 @@
                     android:ellipsize="end"
                     android:text="" />
             </LinearLayout>
+        </LinearLayout>
+
+        <TextView
+            style="@style/StSectionTitle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="今日概览" />
+
+        <LinearLayout
+            android:id="@+id/st_home_today_entry"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/st_bg_card"
+            android:orientation="vertical">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="30dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingLeft="14dp"
+                android:paddingRight="14dp">
+
+                <TextView
+                    style="@style/StRowTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="运行情况" />
+
+                <TextView
+                    android:id="@+id/st_home_today_summary"
+                    style="@style/StRowValue"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:gravity="end"
+                    android:singleLine="true"
+                    android:ellipsize="end"
+                    android:text="今天还没有记录 ›" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginLeft="14dp"
+                android:background="@color/st_divider" />
+
+            <TextView
+                android:id="@+id/st_home_today_detail"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:lineSpacingExtra="2dp"
+                android:paddingLeft="14dp"
+                android:paddingTop="7dp"
+                android:paddingRight="14dp"
+                android:paddingBottom="9dp"
+                android:text="跑完一轮后显示各模块耗时、失败次数和还剩什么"
+                android:textColor="#969799"
+                android:textSize="12sp" />
         </LinearLayout>
 
         <TextView

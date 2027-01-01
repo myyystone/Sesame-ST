@@ -78,7 +78,8 @@ import io.github.stone.sesame.util.idMap.UserIdMap;
  *
  * <p>已实现协议的 SDK 族：haligame、dianwanshidai、cpchxapi、yyxxgame、nebula737、hnycgames、
  * dianli100、d3games、flysheeep、tomato、aslk2018、raiyantway、flourish、devourad、microfun、qufang、
- * qmhd87、lumosfun、mmhygame、trueplay、igame58、soulgame、qxygame；
+ * qmhd87、lumosfun、mmhygame、trueplay、igame58、soulgame、qxygame、yigomob、moyangmoyang、
+ * landintheair、maoyumeng；
  * 族内差异参数（{@code bgid / gcid / oid / appKey}）从 {@link MiniGameTaskTable} 取；
  * d3games 其余游戏的密钥虽有静态表但算法只验证过森林环游记，暂不启用；
  * qmhd87 请求体按 GameTask.js 使用 eData 整包加密，请求头按 {@code Sa/W} 补 accept/lang/plat。
@@ -2296,229 +2297,6 @@ public final class MiniGameVendorReporter {
         return reportD3gamesBatch(meta, appId, action, authCode, headers, 1, "");
     }
 
-    /**
-     * yigomob（消消小能手）：aliLogin 表单换 open_id → event 表单上报 incrementgameaction。
-     * appkey 取自静态表 param；事件时间/安装时间按现行时间格式化，uuid 每次随机。
-     */
-    private static boolean reportYigomob(Meta meta, String appId, String action, String authCode,
-                                         Map<String, String> headers) throws Exception {
-        String appKey = MiniGameTaskTable.param(appId, "appKey");
-        if (appKey.isEmpty()) {
-            Log.i("游戏任务⏭️[" + meta.name + "]#yigomob 缺 appKey（表 param），跳过");
-            return false;
-        }
-        String loginUrl = tableUrl(appId, "login", 0,
-                "https://bi-api.yigomob.com/api/v1/dygame/aliLogin");
-        String submitUrl = tableUrl(appId, "submit", 0,
-                "https://bi-api.yigomob.com/api/v1/dygame/event");
-        Map<String, String> login = new LinkedHashMap<>();
-        login.put("appid", appId);
-        login.put("code", authCode);
-        login.put("appkey", appKey);
-        String loginResp = postForm(loginUrl, login, headers);
-        String openId = findString(loginResp, "open_id", "openid");
-        if (openId.isEmpty() || !loginResp.contains("\"code\":200")) {
-            Log.i("游戏任务⏭️[" + meta.name + "]#yigomob 登录失败，响应=" + loginResp);
-            return false;
-        }
-        String alipayVersion = alipayVersion();
-        String now = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA).format(new Date());
-        JSONObject eventParam = new JSONObject();
-        eventParam.put("appid", appId);
-        eventParam.put("action_code", action);
-        eventParam.put("action_finish_channel", meta.channel);
-        Map<String, String> report = new LinkedHashMap<>();
-        report.put("app_channel", "alipay");
-        report.put("app_init_channel", "alipay");
-        report.put("app_version", alipayVersion);
-        report.put("appkey", appKey);
-        report.put("clickid", "");
-        report.put("device_model", Build.MODEL);
-        report.put("uuid", UUID.randomUUID().toString());
-        report.put("event_id", "incrementgameaction");
-        report.put("network_type", "5G");
-        report.put("openid", openId);
-        report.put("projectid", "");
-        report.put("event_param", eventParam.toString());
-        report.put("event_time", now);
-        report.put("install_time", now);
-        report.put("os_type", "Android");
-        report.put("os_version", Build.VERSION.RELEASE);
-        report.put("promotionid", "");
-        report.put("sdk_version", alipayVersion);
-        String resp = postForm(submitUrl, report, headers);
-        boolean ok = resp.contains("\"code\":200");
-        Log.i("游戏任务💥厂商上报[" + meta.name + "]#" + action + " 结果=" + (ok ? "成功" : "失败")
-                + (ok ? "" : "，响应=" + resp));
-        logReportResult(meta, ok);
-        return ok;
-    }
-
-    /**
-     * moyangmoyang（森林改造计划）：无登录接口，直接以当前支付宝 UID 作为 open_id 表单上报。
-     * 服务端成功返回空 JSON（Content-Length=2），按非错误响应判定成功。
-     */
-    private static boolean reportMoyangmoyang(Meta meta, String appId, String action, String authCode,
-                                              Map<String, String> headers) throws Exception {
-        String uid = UserIdMap.getCurrentUid();
-        if (uid == null || uid.isEmpty()) {
-            Log.i("游戏任务⏭️[" + meta.name + "]#moyangmoyang 缺当前支付宝 UID，跳过");
-            return false;
-        }
-        String submitUrl = tableUrl(appId, "submit", 0,
-                "https://slgz-ali.moyangmoyang.com/alipay/reportData.php");
-        Map<String, String> report = new LinkedHashMap<>();
-        report.put("open_id", uid);
-        report.put("action_code", action);
-        report.put("action_finish_channel", meta.channel);
-        String resp = postForm(submitUrl, report, headers);
-        String lower = resp == null ? "" : resp.toLowerCase(Locale.ROOT);
-        boolean ok = !lower.contains("error") && !lower.contains("exception")
-                && !lower.contains("fail") && !lower.contains("失败");
-        Log.i("游戏任务💥厂商上报[" + meta.name + "]#" + action + " 结果=" + (ok ? "成功" : "失败")
-                + (ok ? "" : "，响应=" + resp));
-        logReportResult(meta, ok);
-        return ok;
-    }
-
-    /**
-     * landintheair（疯狂爱消除）：openid/zfb 换 openId → alipay/gameaction 上报。
-     * 静态表标注登录 GET（原包把 JSON 体放在 GET 请求里），此实现优先 POST JSON，
-     * 未取到 openId 再回退 GET ?appId=&code=（同一 code，失败兑换不消耗）。
-     */
-    private static boolean reportLandintheair(Meta meta, String appId, String action, String authCode,
-                                              Map<String, String> headers) throws Exception {
-        String loginUrl = tableUrl(appId, "login", 0,
-                "https://service.landintheair.com/game/api/openid/zfb");
-        String submitUrl = tableUrl(appId, "submit", 0,
-                "https://service.landintheair.com/game/api/alipay/gameaction");
-        Map<String, String> jsonHeaders = new LinkedHashMap<>(headers);
-        jsonHeaders.put("content-type", "application/json; charset=utf-8");
-        String loginResp = "";
-        String openId = "";
-        JSONObject login = new JSONObject();
-        login.put("appId", appId);
-        login.put("code", authCode);
-        try {
-            loginResp = post(loginUrl, login.toString(), jsonHeaders);
-            openId = findString(loginResp, "openId", "open_id", "openid");
-        } catch (Throwable t) {
-            Log.i("游戏任务⏭️[" + meta.name + "]#landintheair POST 登录异常: " + t);
-        }
-        if (openId.isEmpty()) {
-            String sep = loginUrl.contains("?") ? "&" : "?";
-            try {
-                loginResp = request("GET", loginUrl + sep
-                        + "appId=" + URLEncoder.encode(appId, "UTF-8")
-                        + "&code=" + URLEncoder.encode(authCode, "UTF-8"), null, jsonHeaders);
-                openId = findString(loginResp, "openId", "open_id", "openid");
-            } catch (Throwable t) {
-                Log.i("游戏任务⏭️[" + meta.name + "]#landintheair GET 登录异常: " + t);
-            }
-        }
-        if (openId.isEmpty()) {
-            Log.i("游戏任务⏭️[" + meta.name + "]#landintheair 登录未取到 openId，响应=" + loginResp);
-            return false;
-        }
-        JSONObject report = new JSONObject();
-        report.put("actionCode", action);
-        report.put("actionChannel", meta.channel);
-        report.put("appId", appId);
-        report.put("openId", openId);
-        String resp = post(submitUrl, report.toString(), jsonHeaders);
-        boolean ok = resp.contains("\"errCode\":0") && resp.contains("\"code\":\"10000\"");
-        Log.i("游戏任务💥厂商上报[" + meta.name + "]#" + action + " 结果=" + (ok ? "成功" : "失败")
-                + (ok ? "" : "，响应=" + resp));
-        logReportResult(meta, ok);
-        return ok;
-    }
-
-    /**
-     * maoyumeng（密室出逃）：getIdKey 换 open_id → incrementGameAction。
-     * 请求头 timestamp（毫秒）+ sign：
-     * sign = SHA1(signPrefix + 参数值按 buildData 顺序直拼 + signKey + timestamp)。
-     * 登录参数顺序 type,code；上报参数顺序 actionCode,actionFinishChannel,openId。
-     */
-    private static boolean reportMaoyumeng(Meta meta, String appId, String action, String authCode,
-                                           Map<String, String> headers) throws Exception {
-        String prefix = MiniGameTaskTable.param(appId, "signPrefix");
-        String key = MiniGameTaskTable.param(appId, "signKey");
-        if (prefix.isEmpty() || key.isEmpty()) {
-            Log.i("游戏任务⏭️[" + meta.name + "]#maoyumeng 缺 signPrefix/signKey（表 param），跳过");
-            return false;
-        }
-        String loginUrl = tableUrl(appId, "login", 0,
-                "https://www.maoyumeng.club/api/interface/open/getIdKey");
-        String submitUrl = tableUrl(appId, "submit", 0,
-                "https://www.maoyumeng.club/api/interface/alipay/incrementGameAction");
-        String ts = String.valueOf(System.currentTimeMillis());
-        Map<String, String> loginHeaders = new LinkedHashMap<>(headers);
-        loginHeaders.put("content-type", "application/json; charset=utf-8");
-        loginHeaders.put("timestamp", ts);
-        loginHeaders.put("sign", sha1(prefix + appId + authCode + key + ts));
-        JSONObject login = new JSONObject();
-        login.put("type", appId);
-        login.put("code", authCode);
-        String loginResp = "";
-        String openId = "";
-        try {
-            loginResp = post(loginUrl, login.toString(), loginHeaders);
-            openId = maoyumengOpenId(loginResp);
-        } catch (Throwable t) {
-            Log.i("游戏任务⏭️[" + meta.name + "]#maoyumeng POST 登录异常: " + t);
-        }
-        if (openId.isEmpty()) {
-            String sep = loginUrl.contains("?") ? "&" : "?";
-            try {
-                loginResp = request("GET", loginUrl + sep
-                        + "type=" + URLEncoder.encode(appId, "UTF-8")
-                        + "&code=" + URLEncoder.encode(authCode, "UTF-8"), null, loginHeaders);
-                openId = maoyumengOpenId(loginResp);
-            } catch (Throwable t) {
-                Log.i("游戏任务⏭️[" + meta.name + "]#maoyumeng GET 登录异常: " + t);
-            }
-        }
-        if (openId.isEmpty()) {
-            Log.i("游戏任务⏭️[" + meta.name + "]#maoyumeng 登录未取到 open_id，响应=" + loginResp);
-            return false;
-        }
-        String submitTs = String.valueOf(System.currentTimeMillis());
-        Map<String, String> submitHeaders = new LinkedHashMap<>(headers);
-        submitHeaders.put("content-type", "application/json; charset=utf-8");
-        submitHeaders.put("timestamp", submitTs);
-        submitHeaders.put("sign", sha1(prefix + action + meta.channel + openId + key + submitTs));
-        JSONObject report = new JSONObject();
-        report.put("actionCode", action);
-        report.put("actionFinishChannel", meta.channel);
-        report.put("openId", openId);
-        String resp = post(submitUrl, report.toString(), submitHeaders);
-        boolean ok = resp.contains("\"code\":\"10000\"");
-        Log.i("游戏任务💥厂商上报[" + meta.name + "]#" + action + " 结果=" + (ok ? "成功" : "失败")
-                + (ok ? "" : "，响应=" + resp));
-        logReportResult(meta, ok);
-        return ok;
-    }
-
-    /** maoyumeng 登录响应的 open_id 在 data 字符串内的支付宝 oauth 结构中。 */
-    private static String maoyumengOpenId(String resp) {
-        try {
-            JSONObject root = new JSONObject(resp);
-            String data = root.optString("data");
-            if (!data.isEmpty()) {
-                JSONObject token = new JSONObject(data)
-                        .optJSONObject("alipay_system_oauth_token_response");
-                if (token != null) {
-                    String openId = token.optString("open_id");
-                    if (!openId.isEmpty()) {
-                        return openId;
-                    }
-                }
-            }
-        } catch (Throwable ignored) {
-        }
-        return findString(resp, "open_id");
-    }
-
     /** flysheeep：get_ali_token 换 token/openid → ali_submit_v3。 */
     private static boolean reportFlysheep(Meta meta, String appId, String action, String authCode,
                                           Map<String, String> headers) throws Exception {
@@ -2852,6 +2630,233 @@ public final class MiniGameVendorReporter {
                 + (ok ? "" : "，响应=" + resp));
         logReportResult(meta, ok);
         return ok;
+    }
+
+    /**
+     * yigomob（消消小能手）：aliLogin 表单换 open_id → event 表单上报 incrementgameaction。
+     * appkey 取自静态表 param；事件时间/安装时间按现行时间格式化，uuid 每次随机。
+     */
+    private static boolean reportYigomob(Meta meta, String appId, String action, String authCode,
+                                         Map<String, String> headers) throws Exception {
+        String appKey = MiniGameTaskTable.param(appId, "appKey");
+        if (appKey.isEmpty()) {
+            Log.i("游戏任务⏭️[" + meta.name + "]#yigomob 缺 appKey（表 param），跳过");
+            return false;
+        }
+        String loginUrl = tableUrl(appId, "login", 0,
+                "https://bi-api.yigomob.com/api/v1/dygame/aliLogin");
+        String submitUrl = tableUrl(appId, "submit", 0,
+                "https://bi-api.yigomob.com/api/v1/dygame/event");
+        Map<String, String> login = new LinkedHashMap<>();
+        login.put("appid", appId);
+        login.put("code", authCode);
+        login.put("appkey", appKey);
+        String loginResp = postForm(loginUrl, login, headers);
+        String openId = findString(loginResp, "open_id", "openid");
+        if (openId.isEmpty() || !loginResp.contains("\"code\":200")) {
+            Log.i("游戏任务⏭️[" + meta.name + "]#yigomob 登录失败，响应=" + loginResp);
+            return false;
+        }
+        String alipayVersion = "";
+        try {
+            alipayVersion = ApplicationHook.getAlipayVersion().getVersionString();
+        } catch (Throwable ignored) {
+        }
+        String now = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA).format(new Date());
+        JSONObject eventParam = new JSONObject();
+        eventParam.put("appid", appId);
+        eventParam.put("action_code", action);
+        eventParam.put("action_finish_channel", meta.channel);
+        Map<String, String> report = new LinkedHashMap<>();
+        report.put("app_channel", "alipay");
+        report.put("app_init_channel", "alipay");
+        report.put("app_version", alipayVersion);
+        report.put("appkey", appKey);
+        report.put("clickid", "");
+        report.put("device_model", Build.MODEL);
+        report.put("uuid", UUID.randomUUID().toString());
+        report.put("event_id", "incrementgameaction");
+        report.put("network_type", "5G");
+        report.put("openid", openId);
+        report.put("projectid", "");
+        report.put("event_param", eventParam.toString());
+        report.put("event_time", now);
+        report.put("install_time", now);
+        report.put("os_type", "Android");
+        report.put("os_version", Build.VERSION.RELEASE);
+        report.put("promotionid", "");
+        report.put("sdk_version", alipayVersion);
+        String resp = postForm(submitUrl, report, headers);
+        boolean ok = resp.contains("\"code\":200");
+        Log.i("游戏任务💥厂商上报[" + meta.name + "]#" + action + " 结果=" + (ok ? "成功" : "失败")
+                + (ok ? "" : "，响应=" + resp));
+        logReportResult(meta, ok);
+        return ok;
+    }
+
+    /**
+     * moyangmoyang（森林改造计划）：无登录接口，直接以当前支付宝 UID 作为 open_id 表单上报。
+     * 服务端成功返回空 JSON（Content-Length=2），按非错误响应判定成功。
+     */
+    private static boolean reportMoyangmoyang(Meta meta, String appId, String action, String authCode,
+                                              Map<String, String> headers) throws Exception {
+        String uid = UserIdMap.getCurrentUid();
+        if (uid == null || uid.isEmpty()) {
+            Log.i("游戏任务⏭️[" + meta.name + "]#moyangmoyang 缺当前支付宝 UID，跳过");
+            return false;
+        }
+        String submitUrl = tableUrl(appId, "submit", 0,
+                "https://slgz-ali.moyangmoyang.com/alipay/reportData.php");
+        Map<String, String> report = new LinkedHashMap<>();
+        report.put("open_id", uid);
+        report.put("action_code", action);
+        report.put("action_finish_channel", meta.channel);
+        String resp = postForm(submitUrl, report, headers);
+        String lower = resp == null ? "" : resp.toLowerCase(Locale.ROOT);
+        boolean ok = !lower.contains("error") && !lower.contains("exception")
+                && !lower.contains("fail") && !lower.contains("失败");
+        Log.i("游戏任务💥厂商上报[" + meta.name + "]#" + action + " 结果=" + (ok ? "成功" : "失败")
+                + (ok ? "" : "，响应=" + resp));
+        logReportResult(meta, ok);
+        return ok;
+    }
+
+    /**
+     * landintheair（疯狂爱消除）：openid/zfb 换 openId → alipay/gameaction 上报。
+     * 静态表标注登录 GET（原包把 JSON 体放在 GET 请求里），此实现优先 POST JSON，
+     * 未取到 openId 再回退 GET ?appId=&code=（同一 code，失败兑换不消耗）。
+     */
+    private static boolean reportLandintheair(Meta meta, String appId, String action, String authCode,
+                                              Map<String, String> headers) throws Exception {
+        String loginUrl = tableUrl(appId, "login", 0,
+                "https://service.landintheair.com/game/api/openid/zfb");
+        String submitUrl = tableUrl(appId, "submit", 0,
+                "https://service.landintheair.com/game/api/alipay/gameaction");
+        Map<String, String> jsonHeaders = new LinkedHashMap<>(headers);
+        jsonHeaders.put("content-type", "application/json; charset=utf-8");
+        String loginResp = "";
+        String openId = "";
+        JSONObject login = new JSONObject();
+        login.put("appId", appId);
+        login.put("code", authCode);
+        try {
+            loginResp = post(loginUrl, login.toString(), jsonHeaders);
+            openId = findString(loginResp, "openId", "open_id", "openid");
+        } catch (Throwable t) {
+            Log.i("游戏任务⏭️[" + meta.name + "]#landintheair POST 登录异常: " + t);
+        }
+        if (openId.isEmpty()) {
+            String sep = loginUrl.contains("?") ? "&" : "?";
+            try {
+                loginResp = request("GET", loginUrl + sep
+                        + "appId=" + URLEncoder.encode(appId, "UTF-8")
+                        + "&code=" + URLEncoder.encode(authCode, "UTF-8"), null, jsonHeaders);
+                openId = findString(loginResp, "openId", "open_id", "openid");
+            } catch (Throwable t) {
+                Log.i("游戏任务⏭️[" + meta.name + "]#landintheair GET 登录异常: " + t);
+            }
+        }
+        if (openId.isEmpty()) {
+            Log.i("游戏任务⏭️[" + meta.name + "]#landintheair 登录未取到 openId，响应=" + loginResp);
+            return false;
+        }
+        JSONObject report = new JSONObject();
+        report.put("actionCode", action);
+        report.put("actionChannel", meta.channel);
+        report.put("appId", appId);
+        report.put("openId", openId);
+        String resp = post(submitUrl, report.toString(), jsonHeaders);
+        boolean ok = resp.contains("\"errCode\":0") && resp.contains("\"code\":\"10000\"");
+        Log.i("游戏任务💥厂商上报[" + meta.name + "]#" + action + " 结果=" + (ok ? "成功" : "失败")
+                + (ok ? "" : "，响应=" + resp));
+        logReportResult(meta, ok);
+        return ok;
+    }
+
+    /**
+     * maoyumeng（密室出逃）：getIdKey 换 open_id → incrementGameAction。
+     * 请求头 timestamp（毫秒）+ sign：
+     * sign = SHA1(signPrefix + 参数值按 buildData 顺序直拼 + signKey + timestamp)。
+     * 登录参数顺序 type,code；上报参数顺序 actionCode,actionFinishChannel,openId。
+     */
+    private static boolean reportMaoyumeng(Meta meta, String appId, String action, String authCode,
+                                           Map<String, String> headers) throws Exception {
+        String prefix = MiniGameTaskTable.param(appId, "signPrefix");
+        String key = MiniGameTaskTable.param(appId, "signKey");
+        if (prefix.isEmpty() || key.isEmpty()) {
+            Log.i("游戏任务⏭️[" + meta.name + "]#maoyumeng 缺 signPrefix/signKey（表 param），跳过");
+            return false;
+        }
+        String loginUrl = tableUrl(appId, "login", 0,
+                "https://www.maoyumeng.club/api/interface/open/getIdKey");
+        String submitUrl = tableUrl(appId, "submit", 0,
+                "https://www.maoyumeng.club/api/interface/alipay/incrementGameAction");
+        String ts = String.valueOf(System.currentTimeMillis());
+        Map<String, String> loginHeaders = new LinkedHashMap<>(headers);
+        loginHeaders.put("content-type", "application/json; charset=utf-8");
+        loginHeaders.put("timestamp", ts);
+        loginHeaders.put("sign", sha1(prefix + appId + authCode + key + ts));
+        JSONObject login = new JSONObject();
+        login.put("type", appId);
+        login.put("code", authCode);
+        String loginResp = "";
+        String openId = "";
+        try {
+            loginResp = post(loginUrl, login.toString(), loginHeaders);
+            openId = maoyumengOpenId(loginResp);
+        } catch (Throwable t) {
+            Log.i("游戏任务⏭️[" + meta.name + "]#maoyumeng POST 登录异常: " + t);
+        }
+        if (openId.isEmpty()) {
+            String sep = loginUrl.contains("?") ? "&" : "?";
+            try {
+                loginResp = request("GET", loginUrl + sep
+                        + "type=" + URLEncoder.encode(appId, "UTF-8")
+                        + "&code=" + URLEncoder.encode(authCode, "UTF-8"), null, loginHeaders);
+                openId = maoyumengOpenId(loginResp);
+            } catch (Throwable t) {
+                Log.i("游戏任务⏭️[" + meta.name + "]#maoyumeng GET 登录异常: " + t);
+            }
+        }
+        if (openId.isEmpty()) {
+            Log.i("游戏任务⏭️[" + meta.name + "]#maoyumeng 登录未取到 open_id，响应=" + loginResp);
+            return false;
+        }
+        String submitTs = String.valueOf(System.currentTimeMillis());
+        Map<String, String> submitHeaders = new LinkedHashMap<>(headers);
+        submitHeaders.put("content-type", "application/json; charset=utf-8");
+        submitHeaders.put("timestamp", submitTs);
+        submitHeaders.put("sign", sha1(prefix + action + meta.channel + openId + key + submitTs));
+        JSONObject report = new JSONObject();
+        report.put("actionCode", action);
+        report.put("actionFinishChannel", meta.channel);
+        report.put("openId", openId);
+        String resp = post(submitUrl, report.toString(), submitHeaders);
+        boolean ok = resp.contains("\"code\":\"10000\"");
+        Log.i("游戏任务💥厂商上报[" + meta.name + "]#" + action + " 结果=" + (ok ? "成功" : "失败")
+                + (ok ? "" : "，响应=" + resp));
+        logReportResult(meta, ok);
+        return ok;
+    }
+
+    /** maoyumeng 登录响应的 open_id 在 data 字符串内的支付宝 oauth 结构中。 */
+    private static String maoyumengOpenId(String resp) {
+        try {
+            JSONObject root = new JSONObject(resp);
+            String data = root.optString("data");
+            if (!data.isEmpty()) {
+                JSONObject token = new JSONObject(data)
+                        .optJSONObject("alipay_system_oauth_token_response");
+                if (token != null) {
+                    String openId = token.optString("open_id");
+                    if (!openId.isEmpty()) {
+                        return openId;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return findString(resp, "open_id");
     }
 
     /**

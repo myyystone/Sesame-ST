@@ -825,6 +825,15 @@ public class AntMemberExchange {
                 return;
             }
             long delay = best - now;
+            // P19（D56）：整点前 30 秒拿短时唤醒锁（3 分钟上限、到时自动释放），防熄屏深睡把定时停掉；
+            // 若排程时已来不及提前 30 秒（如宿主刚被闹钟拉起），改为立刻拿锁，别再漏掉这一次
+            long lockAt = Math.max(now + 200L, best - 30_000L);
+            if (best > lockAt) {
+                model.addChildTask(new ModelTask.ChildModelTask(
+                        "AntMemberSecKillLock_" + best, "antMember",
+                        () -> io.github.stone.sesame.util.TaskWakeLock.hold("memberSecKill", 180_000L),
+                        lockAt));
+            }
             final String taskId = "AntMemberSecKill_" + best;
             model.addChildTask(new ModelTask.ChildModelTask(taskId, "antMember",
                     AntMemberExchange::executeSecKill, now + Math.max(0, delay - 500)));
@@ -840,6 +849,12 @@ public class AntMemberExchange {
             doBurstExchange();
         } catch (Throwable t) {
             Log.err(TAG, "executeSecKill err:", t);
+        } finally {
+            // P19（D56）：秒杀执行体收尾，提前归还唤醒锁（不归还也会按时长自动释放）
+            try {
+                io.github.stone.sesame.util.TaskWakeLock.release();
+            } catch (Throwable ignored) {
+            }
         }
         rescheduleSecKill();
     }

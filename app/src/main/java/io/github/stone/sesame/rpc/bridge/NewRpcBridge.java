@@ -8,6 +8,7 @@ import io.github.stone.sesame.model.base.TaskCommon;
 import io.github.stone.sesame.rpc.intervallimit.RpcIntervalLimit;
 import io.github.stone.sesame.util.ClassUtil;
 import io.github.stone.sesame.util.Log;
+import io.github.stone.sesame.util.MessageUtil;
 import io.github.stone.sesame.util.NotificationUtil;
 import io.github.stone.sesame.util.RandomUtil;
 import io.github.stone.sesame.util.idMap.UserIdMap;
@@ -131,6 +132,7 @@ public class NewRpcBridge implements RpcBridge {
         }
         final String[] result = new String[1];
         try {
+            io.github.stone.sesame.util.ThrottleFeedback.awaitBefore(method);
             RpcIntervalLimit.enterIntervalLimit(method);
             newRpcCallMethod.invoke(newRpcInstance, method, false, false, "json",
                     parseObjectMethod.invoke(null, envelopeJson),
@@ -152,6 +154,11 @@ public class NewRpcBridge implements RpcBridge {
             Log.error("raw envelope | method: " + method + " err:");
             Log.printStackTrace(t);
         }
+        if (result[0] == null || result[0].trim().isEmpty()) {
+            io.github.stone.sesame.util.ThrottleFeedback.onRpcFailure(method);
+        } else {
+            io.github.stone.sesame.util.ThrottleFeedback.onRpcSuccess(method);
+        }
         return result[0];
     }
 
@@ -170,6 +177,7 @@ public class NewRpcBridge implements RpcBridge {
             do {
                 count++;
                 try {
+                    io.github.stone.sesame.util.ThrottleFeedback.awaitBefore(method);
                     RpcIntervalLimit.enterIntervalLimit(method);
                     newRpcCallMethod.invoke(
                             newRpcInstance, method, false, false, "json", parseObjectMethod.invoke(null, "{\"__apiCallStartTime\":" + System.currentTimeMillis() + ",\"apiCallLink\":\"XRiverNotFound\",\"execEngine\":\"XRiver\",\"operationType\":\"" + method + "\",\"requestData\":" + data + (relation == null ? "" : ",\"relationLocal\":" + relation) + "}"), "", null, true, false, 0, false, "", null, null, null, Proxy.newProxyInstance(loader, bridgeCallbackClazzArray, new InvocationHandler() {
@@ -180,6 +188,11 @@ public class NewRpcBridge implements RpcBridge {
                                             Object obj = args[0];
                                             String responseStr = (String) XposedHelpers.callMethod(obj, "toJSONString");
                                             rpcEntity.setResponseObject(obj, responseStr);
+                                            // v21233 今日概览：每条响应统一识别风控并计数一次（只读识别，不改响应/流程）
+                                            try {
+                                                MessageUtil.noteRiskFromRpcResponse(method, rpcEntity.getRequestData(), responseStr);
+                                            } catch (Throwable ignored) {
+                                            }
                                             try {
                                                 String resultDesc = responseStr;
                                                 try {
@@ -201,7 +214,7 @@ public class NewRpcBridge implements RpcBridge {
                                                 rpcEntity.setError();
                                                 // 已知良性响应不记错误日志
                                                 if (!isSilencedRpcError(rpcEntity.getRequestMethod())) {
-                                                    Log.error("new rpc response | id: " + rpcEntity.hashCode() + " | method: " + rpcEntity.getRequestMethod() + " args: " + rpcEntity.getRequestData() + " | data: " + rpcEntity.getResponseString());
+                                                    MessageUtil.logRpcResponseWithoutSuccess("new rpc response", rpcEntity.hashCode(), rpcEntity.getRequestMethod(), rpcEntity.getRequestData(), rpcEntity.getResponseString());
                                                 }
                                             }
                                         } catch (Exception e) {
@@ -215,11 +228,15 @@ public class NewRpcBridge implements RpcBridge {
                             })
                     );
                     if (!rpcEntity.getHasResult()) {
+                        // P19（D55）：无应答算失败，该接口后续放慢
+                        io.github.stone.sesame.util.ThrottleFeedback.onRpcFailure(method);
                         return null;
                     }
                     if (!rpcEntity.getHasError()) {
+                        io.github.stone.sesame.util.ThrottleFeedback.onRpcSuccess(method);
                         return rpcEntity;
                     }
+                    io.github.stone.sesame.util.ThrottleFeedback.onRpcFailure(method);
                     try {
                         String errorCode = (String) XposedHelpers.callMethod(rpcEntity.getResponseObject(), "getString", "error");
                         if ("2000".equals(errorCode)) {
@@ -252,6 +269,7 @@ public class NewRpcBridge implements RpcBridge {
                         }
                     }
                 } catch (Throwable t) {
+                    io.github.stone.sesame.util.ThrottleFeedback.onRpcFailure(method);
                     Log.error("new rpc request | id: " + id + " | method: " + method + " err:");
                     Log.printStackTrace(t);
                     if (retryInterval < 0) {
@@ -287,6 +305,7 @@ public class NewRpcBridge implements RpcBridge {
             do {
                 count++;
                 try {
+                    io.github.stone.sesame.util.ThrottleFeedback.awaitBefore(method);
                     synchronized (rpcEntity) {
                         newRpcCallMethod.invoke(
                                 newRpcInstance, method, false, false, "json", parseObjectMethod.invoke(null, "{\"__apiCallStartTime\":" + System.currentTimeMillis() + ",\"apiCallLink\":\"XRiverNotFound\",\"execEngine\":\"XRiver\",\"operationType\":\"" + method + "\",\"requestData\":" + args + "}"), "", null, true, false, 0, false, "", null, null, null, Proxy.newProxyInstance(loader, bridgeCallbackClazzArray, new InvocationHandler() {
@@ -303,7 +322,7 @@ public class NewRpcBridge implements RpcBridge {
                                                         rpcEntity.setError();
                                                         // 已知良性响应不记错误日志
                                                         if (!isSilencedRpcError(rpcEntity.getRequestMethod())) {
-                                                            Log.error("new rpc response | id: " + rpcEntity.hashCode() + " | method: " + rpcEntity.getRequestMethod() + " args: " + rpcEntity.getRequestData() + " | data: " + rpcEntity.getResponseString());
+                                                            MessageUtil.logRpcResponseWithoutSuccess("new rpc response", rpcEntity.hashCode(), rpcEntity.getRequestMethod(), rpcEntity.getRequestData(), rpcEntity.getResponseString());
                                                         }
                                                     }
                                                     Thread thread = rpcEntity.getRequestThread();
@@ -330,11 +349,15 @@ public class NewRpcBridge implements RpcBridge {
                         rpcEntity.wait(30_000);
                     }
                     if (!rpcEntity.getHasResult()) {
+                        // P19（D55）：无应答算失败，该接口后续放慢
+                        io.github.stone.sesame.util.ThrottleFeedback.onRpcFailure(method);
                         return null;
                     }
                     if (!rpcEntity.getHasError()) {
+                        io.github.stone.sesame.util.ThrottleFeedback.onRpcSuccess(method);
                         return rpcEntity;
                     }
+                    io.github.stone.sesame.util.ThrottleFeedback.onRpcFailure(method);
                     try {
                         String errorCode = (String) XposedHelpers.callMethod(rpcEntity.getResponseObject(), "getString", "error");
                         if ("2000".equals(errorCode)) {
@@ -367,6 +390,7 @@ public class NewRpcBridge implements RpcBridge {
                         }
                     }
                 } catch (Throwable t) {
+                    io.github.stone.sesame.util.ThrottleFeedback.onRpcFailure(method);
                     Log.error("new rpc request | id: " + id + " | method: " + method + " err:");
                     Log.printStackTrace(t);
                     if (retryInterval < 0) {

@@ -31,6 +31,19 @@ public class ConfigV2 {
 
     public static final ConfigV2 INSTANCE = new ConfigV2();
 
+    /** v21242（T-17）：旧农场/会员金豆字段迁到独立 GoldenBeansModule。 */
+    private static final String GOLDEN_BEANS_MODEL = "GoldenBeansModule";
+    private static final String[] GOLDEN_BEANS_ORCHARD_FIELDS = {
+            "goldenBeans", "goldenBeansTask", "AutoGoldenBeansTaskList", "GoldenBeansTaskList",
+            "GoldenBeansGameCenter", "goldenBeansMallExchange", "GoldenBeansMallItemList",
+            "goldenBeanExchangeManure", "goldenBeanDailyManureLimit", "goldenBeanReserveManure"
+    };
+    private static final String[] GOLDEN_BEANS_MEMBER_FIELDS = {
+            "sesameAlchemyGoldenBean", "sesameAlchemyGoldBeanGame", "sesameAlchemyBeanExchange",
+            "sesameAlchemyBeanLimit", "sesameAlchemyReserveZml"
+    };
+    private static volatile boolean goldenBeansAllAccountsScanDone = false;
+
     @JsonIgnore
     private boolean init;
 
@@ -444,7 +457,7 @@ public class ConfigV2 {
             {"AntOcean", "AntOceanFishBlackList", "海洋摸鱼任务黑名单"},
             {"AntOrchard", "AntOrchardTaskList", "农场任务黑名单"},
             {"AntOrchard", "AntOrchardDrawTaskList", "农场抽抽乐黑名单"},
-            {"AntOrchard", "GoldenBeansTaskList", "金豆任务黑名单"},
+            {"GoldenBeansModule", "GoldenBeansTaskList", "金豆任务黑名单"},
             {"AntSports", "AntSportsTaskList", "运动任务黑名单"},
             {"AntStall", "AntStallTaskList", "新村任务黑名单"},
     };
@@ -458,6 +471,45 @@ public class ConfigV2 {
         public int backupFailed;
         public int writeFailed;
         public int parseFailed;
+    }
+
+    /**
+     * 清空黑名单后，去掉该账号 status.json 里的「推荐黑白名单已初始化」今日标记（BlackList::init*），
+     * 让该账号下次运行重新自动设置推荐黑白名单（与 GR 每次按推荐名单预置一致）。
+     */
+    private static void clearBlackListInitFlagsFile(File statusFile) {
+        try {
+            if (statusFile == null || !statusFile.isFile()) {
+                return;
+            }
+            String s = FileUtil.readFromFile(statusFile);
+            if (StringUtil.isEmpty(s)) {
+                return;
+            }
+            JsonNode parsed = JsonUtil.copyMapper().readTree(s);
+            if (!(parsed instanceof ObjectNode)) {
+                return;
+            }
+            ObjectNode root = (ObjectNode) parsed;
+            JsonNode flagsNode = root.get("flagLogList");
+            if (!(flagsNode instanceof ArrayNode)) {
+                return;
+            }
+            ArrayNode flags = (ArrayNode) flagsNode;
+            boolean changed = false;
+            for (int i = flags.size() - 1; i >= 0; i--) {
+                String tag = flags.get(i) == null ? "" : flags.get(i).asText("");
+                if (tag.startsWith("BlackList::init")) {
+                    flags.remove(i);
+                    changed = true;
+                }
+            }
+            if (changed) {
+                FileUtil.write2File(JsonUtil.toFormatJsonString(root), statusFile);
+            }
+        } catch (Throwable t) {
+            Log.printStackTrace(TAG, t);
+        }
     }
 
     /**
@@ -572,12 +624,22 @@ public class ConfigV2 {
             if (Objects.equals(uid, loadedUserId)) {
                 loadedAccountCleared = true;
             }
+            // 黑名单清空后：去掉该账号的「推荐黑白名单已初始化」今日标记，下次运行会自动重新设置推荐名单
+            clearBlackListInitFlagsFile(new File(dir, "status.json"));
             Log.record(TAG + ", 清空黑名单[" + uidDisplay + "]: " + detail + "，共" + accountItems + "项");
         }
         // 当前内存账号被清过：重读磁盘，避免任务线程/设置页继续用清空前的内存配置
         if (loadedAccountCleared && INSTANCE.isInit() && !StringUtil.isEmpty(loadedUserId)) {
             try {
                 load(loadedUserId);
+            } catch (Throwable t) {
+                Log.printStackTrace(TAG, t);
+            }
+        }
+        // 当前账号的内存标记同步去掉（与上面文件级处理保持一致）
+        if (result.accountsChanged > 0) {
+            try {
+                io.github.stone.sesame.util.Status.clearBlackListInitFlags();
             } catch (Throwable t) {
                 Log.printStackTrace(TAG, t);
             }
@@ -600,6 +662,7 @@ public class ConfigV2 {
             Log.record(TAG + "#配置加载跳过：未指定账号");
             return INSTANCE;
         }
+        migrateAllGoldenBeansConfigsIfNeeded();
         Log.i(TAG, "开始加载配置");
         String userName = "";
         File configV2File = null;
@@ -617,6 +680,16 @@ public class ConfigV2 {
                 boolean loaded = false;
                 try {
                     String originalJson = FileUtil.readFromFile(configV2File);
+                    String goldenMigratedJson = migrateGoldenBeansJson(originalJson);
+                    if (goldenMigratedJson != null && !goldenMigratedJson.equals(originalJson)) {
+                        if (FileUtil.forceBackupConfigV2Rolling(userId)) {
+                            if (FileUtil.write2File(goldenMigratedJson, configV2File)) {
+                                originalJson = goldenMigratedJson;
+                            }
+                        } else {
+                            Log.record("金豆配置迁移跳过[" + userName + "]#留底备份失败");
+                        }
+                    }
                     String json = migrateMiscJson(migrateFeatureJson(migrateFriendJson(originalJson)));
                     boolean migrated = json != null && !json.equals(originalJson);
                     if (json == null) {
@@ -1024,6 +1097,145 @@ public class ConfigV2 {
     }
 
 
+    /**
+     * v21242（T-17）：首次加载前一次性迁移所有账号的金豆配置。
+     * 每个账号先做滚动备份，再把农场/会员的 15 个金豆字段迁到 GoldenBeansModule，
+     * 最后删除旧 goldenbeans 残留组。迁移可重复执行，旧字段/旧组已不存在时不做任何改动。
+     */
+    private static synchronized void migrateAllGoldenBeansConfigsIfNeeded() {
+        if (goldenBeansAllAccountsScanDone) {
+            return;
+        }
+        goldenBeansAllAccountsScanDone = true;
+        try {
+            File root = FileUtil.CONFIG_DIRECTORY_FILE;
+            File[] dirs = root == null ? null : root.listFiles();
+            if (dirs == null) {
+                return;
+            }
+            int migratedAccounts = 0;
+            for (File dir : dirs) {
+                if (dir == null || !dir.isDirectory()) {
+                    continue;
+                }
+                File configFile = new File(dir, "config_v2.json");
+                if (!configFile.isFile()) {
+                    continue;
+                }
+                String original = FileUtil.readFromFile(configFile);
+                String migrated = migrateGoldenBeansJson(original);
+                if (migrated == null || migrated.equals(original)) {
+                    continue;
+                }
+                String uid = dir.getName();
+                if (!FileUtil.forceBackupConfigV2Rolling(uid)) {
+                    Log.record("金豆配置迁移跳过[" + uid + "]#留底备份失败");
+                    continue;
+                }
+                if (FileUtil.write2File(migrated, configFile)) {
+                    migratedAccounts++;
+                    Log.record("金豆配置迁移♻️[" + uid + "]15 个字段和入口开关迁到独立模块，旧 goldenbeans 已删除");
+                } else {
+                    Log.error(TAG, "金豆配置迁移写盘失败: " + uid);
+                }
+            }
+            if (migratedAccounts > 0) {
+                Log.record("金豆配置迁移♻️完成账号数=" + migratedAccounts);
+            }
+        } catch (Throwable t) {
+            Log.printStackTrace(TAG, t);
+        }
+    }
+
+    /**
+     * 账号配置原始 JSON 的金豆迁移：只搬现有值，不启用旧 goldenbeans 残组；
+     * 新模块字段已存在时不覆盖，旧 goldenbeans 组无论如何都删除。
+     */
+    private static String migrateGoldenBeansJson(String json) {
+        if (json == null || json.isEmpty()) {
+            return json;
+        }
+        if (!json.contains("\"goldenbeans\"") && !json.contains("\"AntOrchard\"")
+                && !json.contains("\"AntMember\"") && !json.contains("\"GoldenBeansModule\"")) {
+            return json;
+        }
+        try {
+            java.util.Map<String, Object> root = JsonUtil.parseObject(json,
+                    new com.fasterxml.jackson.core.type.TypeReference<java.util.Map<String, Object>>() {});
+            if (root == null) {
+                return json;
+            }
+            Object mfmObj = root.get("modelFieldsMap");
+            if (!(mfmObj instanceof java.util.Map)) {
+                return json;
+            }
+            @SuppressWarnings("unchecked")
+            java.util.Map<String, Object> map = (java.util.Map<String, Object>) mfmObj;
+            java.util.Map<String, Object> orchard = asStringMap(map.get("AntOrchard"));
+            java.util.Map<String, Object> member = asStringMap(map.get("AntMember"));
+            java.util.Map<String, Object> target = asStringMap(map.get(GOLDEN_BEANS_MODEL));
+            if (target == null) {
+                target = new LinkedHashMap<>();
+            }
+            boolean changed = false;
+            if (orchard != null) {
+                for (String field : GOLDEN_BEANS_ORCHARD_FIELDS) {
+                    if (orchard.containsKey(field)) {
+                        Object value = orchard.remove(field);
+                        if (value != null && !target.containsKey(field)) {
+                            target.put(field, value);
+                        }
+                        changed = true;
+                    }
+                }
+            }
+            if (member != null) {
+                for (String field : GOLDEN_BEANS_MEMBER_FIELDS) {
+                    if (member.containsKey(field)) {
+                        Object value = member.remove(field);
+                        if (value != null && !target.containsKey(field)) {
+                            target.put(field, value);
+                        }
+                        changed = true;
+                    }
+                }
+            }
+            if (!target.containsKey("enable")) {
+                Object oldEnable = orchard == null ? null : orchard.get("enable");
+                if (oldEnable == null && member != null) {
+                    oldEnable = member.get("enable");
+                }
+                if (oldEnable instanceof java.util.Map) {
+                    @SuppressWarnings("unchecked")
+                    java.util.Map<String, Object> old = (java.util.Map<String, Object>) oldEnable;
+                    java.util.Map<String, Object> enable = new LinkedHashMap<>();
+                    enable.put("value", old.get("value"));
+                    enable.put("default", false);
+                    target.put("enable", enable);
+                    changed = true;
+                }
+            }
+            if (map.remove("goldenbeans") != null) {
+                changed = true;
+            }
+            if (!changed) {
+                return json;
+            }
+            if (!target.isEmpty()) {
+                map.put(GOLDEN_BEANS_MODEL, target);
+            }
+            return JsonUtil.toFormatJsonString(root);
+        } catch (Throwable t) {
+            Log.printStackTrace(TAG, t);
+            return json;
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static java.util.Map<String, Object> asStringMap(Object value) {
+        return value instanceof java.util.Map ? (java.util.Map<String, Object>) value : null;
+    }
+
     /** v20803：把好友三个模型（清理/单向/自动加）的配置合并进 FriendModel，保留用户原值 */
     private static String migrateFriendJson(String json) {
         try {
@@ -1115,7 +1327,7 @@ public class ConfigV2 {
                 return json;
             }
             String[] olds = {"SesameSportsModel", "SesameDogModel", "DailyCashModel", "DayDaySaveModel",
-                    "LuckCardModel", "VideoRewardsModel", "AntAnimalGuessModel", "PlantingFlowersModel",
+                    "LuckCardModel", "VideoRewardsModel", "AntAnimalGuessModel",
                     "LocalThemeModel"};
             boolean any = false;
             for (String o : olds) {
@@ -1158,8 +1370,6 @@ public class ConfigV2 {
                     {"minPlaybackSeconds", "videoMinSeconds"}, {"intervalHours", "videoIntervalHours"}});
             moveFields(map, "AntAnimalGuessModel", "AntMember", new String[][]{
                     {"enable", "animalEnable"}, {"preview", "animalPreview"}});
-            moveFields(map, "PlantingFlowersModel", "AntMember", new String[][]{
-                    {"enable", "flowerEnable"}, {"preview", "flowerPreview"}});
             moveFields(map, "LocalThemeModel", "OtherTask", new String[][]{
                     {"enable", "localThemeEnable"}, {"themeName", "localThemeName"}});
             // 2026-12-11：love 玩法从「会员」迁到「其他任务」（字段 code 不变，只换宿主模块）
@@ -1173,11 +1383,6 @@ public class ConfigV2 {
                     {"videoEnable", "videoEnable"}, {"videoMinSeconds", "videoMinSeconds"},
                     {"videoIntervalHours", "videoIntervalHours"}, {"videoReserve", "videoReserve"},
                     {"animalEnable", "animalEnable"}, {"animalGuess", "animalGuess"},
-                    {"flowerEnable", "flowerEnable"}, {"flowerAutoTask", "flowerAutoTask"},
-                    {"flowerShareEnable", "flowerShareEnable"}, {"flowerManualToken", "flowerManualToken"},
-                    {"flowerManualSecret", "flowerManualSecret"},
-                    {"flowerAssistListUrl", "flowerAssistListUrl"}, {"flowerAssistPushUrl", "flowerAssistPushUrl"},
-                    {"flowerRecordPushUrl", "flowerRecordPushUrl"},
                     {"signinCalendar", "signinCalendar"}});
             return JsonUtil.toJsonString(root);
         } catch (Throwable t) {

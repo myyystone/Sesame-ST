@@ -22,7 +22,7 @@ public final class FieldActions {
             "AntForestV2|monopolyMaxEnergyDispatch", "AntForestV2|preNewMonopolyExchangeTree", "AntForestV2|AutoMonopolyTaskList",
             "AntForestV2|AutoAntForestVitalityTaskList", "AntForestV2|AutoAntForestHuntTaskList", "AntMember|AutoAntMemberTaskList",
             "AntMember|AutoMemberCreditSesameTaskList", "AntOcean|AutoAntOceanAntiepTaskList", "AntOcean|AutoAntOceanFishBlackList",
-            "AntOrchard|AutoAntOrchardTaskList", "AntOrchard|AutoAntOrchardDrawTaskList", "AntOrchard|AutoGoldenBeansTaskList",
+              "AntOrchard|AutoAntOrchardTaskList", "AntOrchard|AutoAntOrchardDrawTaskList", "GoldenBeansModule|AutoGoldenBeansTaskList",
             "AntOrchard|useBatchSpread", "AntOrchard|spreadMode", "AntOrchard|orchardChangeSeed",
             "AntOrchard|orchardRabbitGain", "AntOrchard|orchardTeamIntimacy", "AntOrchard|orchardVisitAward",
             "AntOrchard|orchardLinkCuisine", "AntOrchard|orchardLimitedTimeChallenge", "AntOrchard|orchardSubplotsTask",

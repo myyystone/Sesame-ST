@@ -41,8 +41,11 @@ public class GoldenBean {
 
     private static final String TAG = "GoldenBean";
 
-    /** 只领奖模式：手动运行「农场金豆领奖」时用，只走第 1 步领奖，不做任务。 */
+    /** 只领奖模式：金豆模块「总开关关、任务开关开」时用，只走第 1 步领奖，不做任务。 */
     private static volatile boolean claimOnly = false;
+
+    /** 今日概览（v21233）：本轮是否有金豆任务没处理完（完成/领奖失败且不是“已完结”类正常态） */
+    private boolean unresolved = false;
 
     /** 抽抽乐「攒 N 金豆」三档的阈值（固定写死，不再做开关）。 */
     private static final int ZJD_TIER_1 = 5000;
@@ -74,7 +77,7 @@ public class GoldenBean {
     }
 
     /**
-     * 金豆夺宝主入口，由 AntOrchard.run() 在完成农场逻辑后调用。
+     * 金豆夺宝主入口，由独立的 GoldenBeansModule.run() 调用。
      *
      * @param doExchange       肥料换金豆（单独开关，因为会消耗农场肥料）
      * @param reserveManure    剩余肥料下限（兑换后剩余肥料不低于该值，0=不限制）
@@ -83,7 +86,7 @@ public class GoldenBean {
      * @param mallSelected     金豆商城可兑列表（商品名 -> 每日兑换次数，0=不限）
      */
     public void run(boolean goldenBeansTask, Set<String> GoldenBeansTaskList, boolean GoldenBeansGameCenter, boolean doExchange, int reserveManure, int dailyManureLimit, boolean mallEnabled, Map<String, Integer> mallSelected) {
-
+        unresolved = false;
         try {
             String indexStr = GoldenBeanRpcCall.index();
             JSONObject index = new JSONObject(indexStr);
@@ -127,13 +130,17 @@ public class GoldenBean {
             mallRun(mallSelected, mallEnabled);
             // 收尾：把三档的当前进度打进日志
             reportChouchouleTasks();
+            // 今日概览（v21233）：金豆任务还有没处理完的 → 报“还剩”（只报不改流程；手动领奖模式不报）
+            if (!claimOnly && unresolved) {
+                io.github.stone.sesame.util.ModuleStats.addLeft("金豆：金豆任务或乐园还有没处理完的");
+            }
         } catch (Throwable t) {
             Log.printStackTrace(TAG, t);
         }
     }
 
     /**
-     * 只领奖入口（扩展功能 → 手动运行 → 农场金豆领奖）。
+     * 只领奖入口（金豆模块的只领奖模式）。
      * <p>
      * 攒金豆模式下，任务做完但奖励攒着；抽抽乐要冲到下一档金豆时点这里，
      * 只把「已完成未领取」的金豆一次性领回来，不重复做任务、不发 finishTask。
@@ -195,7 +202,7 @@ public class GoldenBean {
                 if (MessageUtil.checkResultCode(TAG, collectJo)) {
                     collected++;
                     totalBeans += beanCount;
-                    Log.orchard("金豆夺宝🫘浮动金豆[" + source + "]#获得[" + beanCount + "金豆]");
+                    Log.goldenBeans("金豆夺宝🫘浮动金豆[" + source + "]#获得[" + beanCount + "金豆]");
                 }
                 sleep(500);
             }
@@ -255,7 +262,7 @@ public class GoldenBean {
             String sceneCode = popup.optString("sceneCode", "GOLDEN_BEAN_MASTER_TASK");
             JSONObject award = new JSONObject(GoldenBeanRpcCall.receiveTaskAward(sceneCode, popupTaskId));
             if (MessageUtil.checkSuccess(TAG, award)) {
-                Log.orchard("金豆夺宝⏫限时加量[" + title + "]#获得[" + award.optInt("incAwardCount", 0) + "金豆]");
+                Log.goldenBeans("金豆夺宝⏫限时加量[" + title + "]#获得[" + award.optInt("incAwardCount", 0) + "金豆]");
             }
         } catch (Throwable t) {
             Log.error(TAG, "marketingPopup err:");
@@ -277,7 +284,7 @@ public class GoldenBean {
             if (MessageUtil.checkResultCode(TAG, jo)) {
                 int awardCount = jo.optInt("receptionAwardCount", 0);
                 if (awardCount > 0) {
-                    Log.orchard("金豆夺宝🏠常用来访[" + title + "]#获得[" + awardCount + "金豆]");
+                    Log.goldenBeans("金豆夺宝🏠常用来访[" + title + "]#获得[" + awardCount + "金豆]");
                 }
             }
         } catch (Throwable t) {
@@ -359,7 +366,7 @@ public class GoldenBean {
                 return;
             }
             int awardCount = getTodayAwardCount(signInfo);
-            Log.orchard("金豆夺宝🎁每日签到#获得" + awardCount + "金豆");
+            Log.goldenBeans("金豆夺宝🎁每日签到#获得" + awardCount + "金豆");
         } catch (Throwable t) {
             Log.printStackTrace(TAG, t);
         }
@@ -417,7 +424,7 @@ public class GoldenBean {
             if (fortuneType != null) {
                 typeName = fortuneType.optString("typeName");
             }
-            Log.orchard("金豆夺宝🔮求签夺宝#" + (typeName.isEmpty() ? "" : "[" + typeName + "]") + "获得[" + beanDelta + "金豆]");
+            Log.goldenBeans("金豆夺宝🔮求签夺宝#" + (typeName.isEmpty() ? "" : "[" + typeName + "]") + "获得[" + beanDelta + "金豆]");
         } catch (Throwable t) {
             Log.printStackTrace(TAG, t);
         }
@@ -479,7 +486,7 @@ public class GoldenBean {
                 Status.goldenBeanExchangeToday("FARM", manureCost);
             }
             int newRemainQuota = jo.optInt("remainQuota", -1);
-            Log.orchard("金豆夺宝💰肥料换金豆#消耗[" + manureCost + "肥料]获得[" + gotBeans + "金豆]"
+            Log.goldenBeans("金豆夺宝💰肥料换金豆#消耗[" + manureCost + "肥料]获得[" + gotBeans + "金豆]"
                     + (newRemainQuota >= 0 ? "#今日剩余额度[" + newRemainQuota + "]" : ""));
         } catch (Throwable t) {
             Log.printStackTrace(TAG, t);
@@ -512,7 +519,7 @@ public class GoldenBean {
                 boolean canGrab = taskProgress != null && taskProgress.optBoolean("canGrab", false);
                 JSONArray extraTasks = minerInfo.optJSONArray("chanceExtraTasks");
                 int extraCount = extraTasks == null ? 0 : extraTasks.length();
-                Log.orchard("金豆夺宝⛏️挖一挖状态：剩余次数=" + remainingTimes + " canGrab=" + canGrab
+                Log.goldenBeans("金豆夺宝⛏️挖一挖状态：剩余次数=" + remainingTimes + " canGrab=" + canGrab
                         + (extraCount > 0 ? " 可补次数任务=" + extraCount : ""));
                 if (remainingTimes > 0 && canGrab && minerInfo.optJSONObject("currentLevel") != null) {
                     digMine(minerInfo);
@@ -621,7 +628,7 @@ public class GoldenBean {
             if (ok) {
                 JSONObject awardInfo = jo.optJSONObject("awardInfo");
                 int delta = awardInfo != null ? awardInfo.optInt("deltaAwardCount", 10) : 10;
-                Log.orchard("金豆夺宝⛏️金猫矿工#试玩[" + desc + "]补次数成功，获得[" + delta + "次]下钩机会");
+                Log.goldenBeans("金豆夺宝⛏️金猫矿工#试玩[" + desc + "]补次数成功，获得[" + delta + "次]下钩机会");
                 return true;
             }
             Log.i(TAG, "金猫矿工试玩结项未成功[" + desc + "]：" + brief(resp));
@@ -725,7 +732,7 @@ public class GoldenBean {
                 sleep(500);
             }
             if (grabbed > 0) {
-                Log.orchard("金豆夺宝⛏️金猫矿工#下钩[" + grabbed + "次]获得[" + totalBeans + "金豆]");
+                Log.goldenBeans("金豆夺宝⛏️金猫矿工#下钩[" + grabbed + "次]获得[" + totalBeans + "金豆]");
             }
         } catch (Throwable t) {
             Log.printStackTrace(TAG, t);
@@ -1024,7 +1031,7 @@ public class GoldenBean {
         try {
             JSONObject award = new JSONObject(AntOrchardRpcCall.receiveTaskAwardantorchard(taskType, sceneCode));
             if (MessageUtil.checkResultCode(TAG, award)) {
-                Log.orchard("农场金豆🎁[" + title + "]#领取成功");
+                Log.goldenBeans("农场金豆🎁[" + title + "]#领取成功");
             }
         } catch (Throwable t) {
             Log.error(TAG, "claimChouchouleAward err:");
@@ -1170,7 +1177,7 @@ public class GoldenBean {
                         || "TO_RECEIVE".equals(taskStatus)) {
                     JSONObject award = new JSONObject(AntOrchardRpcCall.receiveTaskAwardantorchard(taskType, sceneCode));
                     if (MessageUtil.checkResultCode(TAG, award)) {
-                        Log.orchard("农场金豆🎁领取[" + title + "]成功，抽奖机会+" + awardCount);
+                        Log.goldenBeans("农场金豆🎁领取[" + title + "]成功，抽奖机会+" + awardCount);
                     } else {
                         Log.error("农场金豆🎁领取[" + title + "]失败：" + award.optString("desc", brief(award.toString())));
                     }
@@ -1199,10 +1206,15 @@ public class GoldenBean {
                 return false;
             }
             if (MessageUtil.checkSuccess(TAG, jo)) {
-                Log.orchard("农场金豆🧾完成任务[" + title + "]" + progress);
+                Log.goldenBeans("农场金豆🧾完成任务[" + title + "]" + progress);
                 return true;
             }
+            // 今日概览（v21238）：只有“真没做完”才算还剩；预期业务结果/不支持rpc/繁忙不算
+            if (!isBenignTaskFailure(jo)) {
+                unresolved = true;
+            }
         } catch (Throwable t) {
+            unresolved = true;
             Log.error(TAG, "goldenBeansFinishTask err:");
             Log.printStackTrace(TAG, t);
         }
@@ -1219,14 +1231,30 @@ public class GoldenBean {
             }
             if (MessageUtil.checkSuccess(TAG, jo)) {
                 int recvGot = jo.optInt("incAwardCount", 0);
-                Log.orchard("农场金豆🎁领取奖励[" + title + "]#获得" + recvGot + awardType);
+                Log.goldenBeans("农场金豆🎁领取奖励[" + title + "]#获得" + recvGot + awardType);
                 return true;
             }
+            // 今日概览（v21238）：只有“真没做完”才算还剩；预期业务结果/不支持rpc/繁忙不算
+            if (!isBenignTaskFailure(jo)) {
+                unresolved = true;
+            }
         } catch (Throwable t) {
+            unresolved = true;
             Log.error(TAG, "goldenBeansReceiveTaskAward err:");
             Log.printStackTrace(TAG, t);
         }
         return false;
+    }
+
+    /** 良性失败（不代表“没做完”）：预期业务结果 / 不支持 rpc / 服务端繁忙 */
+    private static boolean isBenignTaskFailure(JSONObject jo) {
+        try {
+            return MessageUtil.isExpectedBusinessResult(jo)
+                    || MessageUtil.isUnsupportedRpc(jo)
+                    || MessageUtil.isServerBusy(jo);
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     /* 金豆任务"已完结/已完成/已领"类良性失败：success=false 且文案命中即视为正常完成态 */
@@ -1301,7 +1329,7 @@ public class GoldenBean {
                 JSONObject drawRights = jo.optJSONObject("gameCenterDrawRights");
                 int quotaCanUse = drawRights == null ? 0 : drawRights.optInt("quotaCanUse", 0);
                 rights = quotaCanUse;
-                Log.orchard("砸出金豆🎖️" + drawGot + "豆[剩蛋" + quotaCanUse + "个]#[" + UserIdMap.getShowName(UserIdMap.getCurrentUid()) + "]");
+                Log.goldenBeans("砸出金豆🎖️" + drawGot + "豆[剩蛋" + quotaCanUse + "个]#[" + UserIdMap.getShowName(UserIdMap.getCurrentUid()) + "]");
                 sleep(500);
             } else {
                 rights--;
@@ -1443,7 +1471,7 @@ public class GoldenBean {
                 }
                 JSONObject award = new JSONObject(AntOrchardRpcCall.receiveTaskAwardantorchard(foundType, foundScene));
                 if (MessageUtil.checkResultCode(TAG, award) && MessageUtil.checkSuccess(TAG, award)) {
-                    Log.orchard("农场金豆🎁领取[" + foundTitle + "]成功，抽奖机会+" + foundAward
+                    Log.goldenBeans("农场金豆🎁领取[" + foundTitle + "]成功，抽奖机会+" + foundAward
                             + "（进度=" + foundProgress + "/" + require + "）");
                     return;
                 }
@@ -1457,7 +1485,7 @@ public class GoldenBean {
         }
     }
 
-    // ===== 金豆商城兑换权益（移植自 Love 1.6.4 goldenbeans/GoldenBeansMall.java，日志走 ST Log.orchard） =====
+    // ===== 金豆商城兑换权益（移植自 Love 1.6.4 goldenbeans/GoldenBeansMall.java，日志走 ST Log.goldenBeans） =====
 
     /** 可兑商品候选同步后的当日标记 */
     private static final String MALL_FLAG_CATALOGUE = "goldenBeans::mallCatalogue";
@@ -1501,7 +1529,7 @@ public class GoldenBean {
                     exchanged++;
                 }
             }
-            Log.orchard("金豆商城🛒本轮兑换[" + exchanged + "]项");
+            Log.goldenBeans("金豆商城🛒本轮兑换[" + exchanged + "]项");
         } catch (Throwable th) {
             Log.i(TAG, "mall err:");
             Log.printStackTrace(TAG, th);
@@ -1513,12 +1541,12 @@ public class GoldenBean {
         pause(800);
         JSONObject jo = mallParse(GoldenBeanRpcCall.mallItems(0, MALL_PAGE_SIZE));
         if (!mallOk(jo)) {
-            Log.orchard("金豆商城⚠️商品列表获取失败[" + mallDescribe(jo) + "]");
+            Log.goldenBeans("金豆商城⚠️商品列表获取失败[" + mallDescribe(jo) + "]");
             return null;
         }
         JSONArray itemList = jo.optJSONArray("itemInfoVOList");
         if (itemList == null) {
-            Log.orchard("金豆商城⚠️商品列表结构异常");
+            Log.goldenBeans("金豆商城⚠️商品列表结构异常");
             return null;
         }
         JSONArray result = new JSONArray();
@@ -1569,7 +1597,7 @@ public class GoldenBean {
         if (added > 0 && GoldenBeansMallItemMap.save()) {
             io.github.stone.sesame.entity.AlipayGoldenBeansMallItem.clear();
             Status.flagToday(MALL_FLAG_CATALOGUE);
-            Log.orchard("同步权益🉑金豆商城可兑列表[新增" + added + "]");
+            Log.goldenBeans("同步权益🉑金豆商城可兑列表[新增" + added + "]");
         }
         return added;
     }
@@ -1590,24 +1618,24 @@ public class GoldenBean {
                 return false;
             }
             if (item.optBoolean("needMoney", false)) {
-                Log.orchard("金豆商城⏭️跳过需附加人民币商品[" + name + "]");
+                Log.goldenBeans("金豆商城⏭️跳过需附加人民币商品[" + name + "]");
                 return false;
             }
             if (dayLeft == 0) {
-                Log.orchard("金豆商城⏭️今日已兑完[" + name + "]");
+                Log.goldenBeans("金豆商城⏭️今日已兑完[" + name + "]");
                 return false;
             }
             if (dailyLimit > 0) {
                 int done = Status.getCountToday(MALL_FLAG_EXCHANGE_PREFIX + name);
                 if (done >= dailyLimit) {
-                    Log.orchard("金豆商城⏭️已达每日兑换次数[" + name + "#" + done + "/" + dailyLimit + "]");
+                    Log.goldenBeans("金豆商城⏭️已达每日兑换次数[" + name + "#" + done + "/" + dailyLimit + "]");
                     return false;
                 }
             }
             if (cost > 0) {
                 int jars = mallJarCount();
                 if (jars >= 0 && jars < cost) {
-                    Log.orchard("金豆商城⏭️金豆罐不足[" + name + "]#需[" + cost + "罐]余[" + jars + "罐]");
+                    Log.goldenBeans("金豆商城⏭️金豆罐不足[" + name + "]#需[" + cost + "罐]余[" + jars + "罐]");
                     return false;
                 }
             }
@@ -1615,11 +1643,11 @@ public class GoldenBean {
             pause(800);
             JSONObject jo = mallParse(GoldenBeanRpcCall.mallExchange(spuId, skuId));
             if (!mallOk(jo)) {
-                Log.orchard("金豆商城🎁兑换失败[" + name + "]#" + mallDescribe(jo));
+                Log.goldenBeans("金豆商城🎁兑换失败[" + name + "]#" + mallDescribe(jo));
                 return false;
             }
             if (!jo.optBoolean("canBuy", false)) {
-                Log.orchard("金豆商城⏭️服务端判定不可兑[" + name + "]");
+                Log.goldenBeans("金豆商城⏭️服务端判定不可兑[" + name + "]");
                 return false;
             }
             int after = mallOrderCount();
@@ -1627,7 +1655,7 @@ public class GoldenBean {
                 Log.record("金豆商城⚠️兑换未落单[" + name + "]#订单数未增加");
                 return false;
             }
-            Log.orchard("金豆商城🎁兑换[" + name + "]#花费[" + cost + "罐]#订单[" + jo.optString("orderNo", "") + "]");
+            Log.goldenBeans("金豆商城🎁兑换[" + name + "]#花费[" + cost + "罐]#订单[" + jo.optString("orderNo", "") + "]");
             Status.setCountToday(MALL_FLAG_EXCHANGE_PREFIX + name,
                     Status.getCountToday(MALL_FLAG_EXCHANGE_PREFIX + name) + 1);
             return true;
@@ -1667,7 +1695,7 @@ public class GoldenBean {
         try {
             return new JSONObject(response);
         } catch (Exception e) {
-            Log.orchard("金豆商城⚠️响应解析失败：" + brief(response));
+            Log.goldenBeans("金豆商城⚠️响应解析失败：" + brief(response));
             return null;
         }
     }

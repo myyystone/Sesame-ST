@@ -81,4 +81,19 @@ public class StringUtil {
         return text.substring(leftIndex, rightIndex);
     }
 
+
+    /**
+     * 截断超长文本（用于日志）：超过 maxLength 时保留前 maxLength 字并附上总字数。
+     * maxLength 非正数时原样返回，防止 substring 越界。
+     */
+    public static String truncate(String text, int maxLength) {
+        if (text == null) {
+            return "";
+        }
+        if (maxLength <= 0 || text.length() <= maxLength) {
+            return text;
+        }
+        return text.substring(0, maxLength) + "…(共" + text.length() + "字)";
+    }
+
 }

@@ -80,6 +80,19 @@ public abstract class ModelTask extends Model {
             THREAD_UID.set(runUid);
             CURRENT_RUN_FORCED.set(forced);
             boolean friendFilterEntered = false;
+            // 今日概览（P18-A）：本轮统计上下文
+            String statUid = (runUid == null || runUid.isEmpty())
+                    ? io.github.stone.sesame.util.idMap.UserIdMap.getCurrentUid() : runUid;
+            if (statUid == null) {
+                statUid = "";
+            }
+            final String statModule = task.getName();
+            io.github.stone.sesame.util.ModuleStats.Round statRound = null;
+            long statStartNs = 0L;
+            io.github.stone.sesame.util.TimeUtil.WaitScope statWaitScope = null;
+            String statState = io.github.stone.sesame.util.ModuleStats.DONE;
+            String statReason = "";
+            boolean statStarted = false;
             try {
                 // v20821：执行前若账号已切换，放弃本次执行，避免把数据写到别的账号
                 String nowUid = io.github.stone.sesame.util.idMap.UserIdMap.getCurrentUid();
@@ -87,14 +100,57 @@ public abstract class ModelTask extends Model {
                     Log.switchVerify("任务放弃执行：账号已切换 [" + task.getName() + "]");
                     return;
                 }
+                statRound = io.github.stone.sesame.util.ModuleStats.beginRound(statUid, statModule);
+                statStarted = true;
+                statStartNs = System.nanoTime();
+                statWaitScope = io.github.stone.sesame.util.TimeUtil.beginWaitScope();
+                Log.resetUnresolved();
+                Log.startActionCount();
                 FriendFieldFilter.beginTask();
                 friendFilterEntered = true;
                 task.run();
-            } catch (TaskCancelledException ignored) {
+            } catch (TaskCancelledException e) {
                 // 切号/停止时旧任务线程正常退出，不打印错误
+                if (statStarted) {
+                    statState = io.github.stone.sesame.util.ModuleStats.CANCELLED;
+                    statReason = e.getMessage() == null ? "本轮中断" : e.getMessage();
+                }
             } catch (Exception e) {
+                if (statStarted) {
+                    statState = io.github.stone.sesame.util.ModuleStats.FAILED;
+                    statReason = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+                }
                 Log.printStackTrace(e);
             } finally {
+                if (statStarted && statRound != null) {
+                    try {
+                        long elapsedMs = Math.max(0L, (System.nanoTime() - statStartNs) / 1_000_000L);
+                        long waitedMs = io.github.stone.sesame.util.TimeUtil.endWaitScope(statWaitScope);
+                        long netMs = Math.max(0L, elapsedMs - waitedMs);
+                        int actions = Log.stopActionCount();
+                        boolean unresolved = Log.isUnresolved();
+                        io.github.stone.sesame.util.ModuleStats.finishRound(statRound,
+                                statState, netMs, actions, unresolved, statReason);
+                        boolean hasLeft = unresolved
+                                || io.github.stone.sesame.util.ModuleStats.hasLeft(statUid, statModule);
+                        String costText = io.github.stone.sesame.util.ModuleStats.formatCost(netMs);
+                        if (io.github.stone.sesame.util.ModuleStats.CANCELLED.equals(statState)) {
+                            Log.record(statModule + "⏹" + statReason + "，本轮提前结束");
+                        } else if (io.github.stone.sesame.util.ModuleStats.FAILED.equals(statState)) {
+                            Log.record(statModule + "❌本轮失败：" + statReason);
+                        } else if (hasLeft) {
+                            Log.record(statModule + "⏳还有没处理完的（耗时" + costText + "）");
+                        } else if (actions == 0) {
+                            Log.record(statModule + "✅本轮无操作（耗时" + costText + "）");
+                        } else {
+                            Log.record(statModule + "✅本轮完成，耗时" + costText
+                                    + (waitedMs >= 1000L
+                                    ? "#其中等待" + io.github.stone.sesame.util.ModuleStats.formatCost(waitedMs) + "未计入"
+                                    : ""));
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
                 if (friendFilterEntered) {
                     FriendFieldFilter.endTask();
                 }
@@ -105,6 +161,16 @@ public abstract class ModelTask extends Model {
                 CURRENT_RUN_FORCED.remove();
                 try {
                     task.restoreRunOverlay();
+                } catch (Throwable ignored) {
+                }
+                // 本轮最后一个模块收尾：写一行今日耗时 TOP（翻日志复盘用）
+                try {
+                    if (statStarted && MAIN_TASK_MAP.isEmpty()) {
+                        String line = io.github.stone.sesame.util.ModuleStats.roundSummaryLine(statUid);
+                        if (line != null && !line.isEmpty()) {
+                            Log.record(line);
+                        }
+                    }
                 } catch (Throwable ignored) {
                 }
             }

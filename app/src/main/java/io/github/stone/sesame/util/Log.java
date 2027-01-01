@@ -82,158 +82,62 @@ public class Log {
     };
 
     private static final Logger runtimeLogger = XLog.tag("RUNTIME").printers(
-            new FilePrinter.Builder(FileUtil.LOG_DIRECTORY_FILE.getPath())
-                    .fileNameGenerator(new CustomDateFileNameGenerator("runtime"))
-                    .backupStrategy(new SizePagedBackupStrategy(50L * 1024 * 1024))
-                    .cleanStrategy(new NeverCleanStrategy())
-                    .flattener(new PatternFlattener("{d HH:mm:ss.SSS} {t}: {m}"))
-                    .build()).build();
+            new BatchedLogPrinter(FileUtil.LOG_DIRECTORY_FILE.getPath(), "runtime", "{d HH:mm:ss.SSS} {t}: {m}", 50L * 1024 * 1024)).build();
 
     private static final Logger recordLogger = XLog.tag("RECORD").printers(
-            new FilePrinter.Builder(FileUtil.LOG_DIRECTORY_FILE.getPath())
-                    .fileNameGenerator(new CustomDateFileNameGenerator("record"))
-                    .backupStrategy(new NeverBackupStrategy())
-                    .cleanStrategy(new NeverCleanStrategy())
-                    .flattener(new PatternFlattener("{d HH:mm:ss.SSS} {m}"))
-                    .build()).build();
+            new BatchedLogPrinter(FileUtil.LOG_DIRECTORY_FILE.getPath(), "record", "{d HH:mm:ss.SSS} {m}", 0L)).build();
 
     private static final Logger systemLogger = XLog.tag("SYSTEM").printers(
-            new FilePrinter.Builder(FileUtil.LOG_DIRECTORY_FILE.getPath())
-                    .fileNameGenerator(new CustomDateFileNameGenerator("system"))
-                    .backupStrategy(new NeverBackupStrategy())
-                    .cleanStrategy(new NeverCleanStrategy())
-                    // 文件名已经是 system，{t} 恒输出 "SYSTEM"，纯冗余；去掉它每行省 8 个字符
-                    .flattener(new PatternFlattener("{d HH:mm:ss.SSS} {m}"))
-                    .build()).build();
+            new BatchedLogPrinter(FileUtil.LOG_DIRECTORY_FILE.getPath(), "system", "{d HH:mm:ss.SSS} {m}", 0L)).build();
 
     private static final Logger debugLogger = XLog.tag("DEBUG").printers(
-            new FilePrinter.Builder(FileUtil.LOG_DIRECTORY_FILE.getPath())
-                    .fileNameGenerator(new CustomDateFileNameGenerator("debug"))
-                    .backupStrategy(new NeverBackupStrategy())
-                    .cleanStrategy(new NeverCleanStrategy())
-                    .flattener(new PatternFlattener("{d HH:mm:ss.SSS} {t}: {m}"))
-                    .build()).build();
+            new BatchedLogPrinter(FileUtil.LOG_DIRECTORY_FILE.getPath(), "debug", "{d HH:mm:ss.SSS} {t}: {m}", 0L)).build();
 
     /** v21174 P5-2：小程序/小游戏抓包日志独立文件 mini.yyyy-MM-dd.log */
     private static final Logger miniLogger = XLog.tag("MINI").printers(
-            new FilePrinter.Builder(FileUtil.LOG_DIRECTORY_FILE.getPath())
-                    .fileNameGenerator(new CustomDateFileNameGenerator("mini"))
-                    .backupStrategy(new NeverBackupStrategy())
-                    .cleanStrategy(new NeverCleanStrategy())
-                    .flattener(new PatternFlattener("{d HH:mm:ss.SSS} {t}: {m}"))
-                    .build()).build();
+            new BatchedLogPrinter(FileUtil.LOG_DIRECTORY_FILE.getPath(), "mini", "{d HH:mm:ss.SSS} {t}: {m}", 0L)).build();
 
     private static final Logger forestLogger = XLog.tag("FOREST").printers(
-            new FilePrinter.Builder(FileUtil.LOG_DIRECTORY_FILE.getPath())
-                    .fileNameGenerator(new CustomDateFileNameGenerator("forest"))
-                    .backupStrategy(new NeverBackupStrategy())
-                    .cleanStrategy(new NeverCleanStrategy())
-                    .flattener(new PatternFlattener("{d HH:mm:ss.SSS} {m}"))
-                    .build()).build();
+            new BatchedLogPrinter(FileUtil.LOG_DIRECTORY_FILE.getPath(), "forest", "{d HH:mm:ss.SSS} {m}", 0L)).build();
 
     private static final Logger friendLogger = XLog.tag("FRIEND").printers(
-            new FilePrinter.Builder(FileUtil.LOG_DIRECTORY_FILE.getPath())
-                    .fileNameGenerator(new CustomDateFileNameGenerator("friend"))
-                    .backupStrategy(new NeverBackupStrategy())
-                    .cleanStrategy(new NeverCleanStrategy())
-                    .flattener(new PatternFlattener("{d HH:mm:ss.SSS} {m}"))
-                    .build()).build();
+            new BatchedLogPrinter(FileUtil.LOG_DIRECTORY_FILE.getPath(), "friend", "{d HH:mm:ss.SSS} {m}", 0L)).build();
 
 private static final Logger stallLogger = XLog.tag("STALL").printers(
-            new FilePrinter.Builder(FileUtil.LOG_DIRECTORY_FILE.getPath())
-                    .fileNameGenerator(new CustomDateFileNameGenerator("stall"))
-                    .backupStrategy(new NeverBackupStrategy())
-                    .cleanStrategy(new NeverCleanStrategy())
-                    .flattener(new PatternFlattener("{d HH:mm:ss.SSS} {m}"))
-                    .build()).build();
+            new BatchedLogPrinter(FileUtil.LOG_DIRECTORY_FILE.getPath(), "stall", "{d HH:mm:ss.SSS} {m}", 0L)).build();
 
 private static final Logger orchardLogger = XLog.tag("ORCHARD").printers(
-            new FilePrinter.Builder(FileUtil.LOG_DIRECTORY_FILE.getPath())
-                    .fileNameGenerator(new CustomDateFileNameGenerator("orchard"))
-                    .backupStrategy(new NeverBackupStrategy())
-                    .cleanStrategy(new NeverCleanStrategy())
-                    .flattener(new PatternFlattener("{d HH:mm:ss.SSS} {m}"))
-                    .build()).build();
+            new BatchedLogPrinter(FileUtil.LOG_DIRECTORY_FILE.getPath(), "orchard", "{d HH:mm:ss.SSS} {m}", 0L)).build();
 
 private static final Logger dodoLogger = XLog.tag("DODO").printers(
-            new FilePrinter.Builder(FileUtil.LOG_DIRECTORY_FILE.getPath())
-                    .fileNameGenerator(new CustomDateFileNameGenerator("dodo"))
-                    .backupStrategy(new NeverBackupStrategy())
-                    .cleanStrategy(new NeverCleanStrategy())
-                    .flattener(new PatternFlattener("{d HH:mm:ss.SSS} {m}"))
-                    .build()).build();
+            new BatchedLogPrinter(FileUtil.LOG_DIRECTORY_FILE.getPath(), "dodo", "{d HH:mm:ss.SSS} {m}", 0L)).build();
 
 private static final Logger oceanLogger = XLog.tag("OCEAN").printers(
-            new FilePrinter.Builder(FileUtil.LOG_DIRECTORY_FILE.getPath())
-                    .fileNameGenerator(new CustomDateFileNameGenerator("ocean"))
-                    .backupStrategy(new NeverBackupStrategy())
-                    .cleanStrategy(new NeverCleanStrategy())
-                    .flattener(new PatternFlattener("{d HH:mm:ss.SSS} {m}"))
-                    .build()).build();
+            new BatchedLogPrinter(FileUtil.LOG_DIRECTORY_FILE.getPath(), "ocean", "{d HH:mm:ss.SSS} {m}", 0L)).build();
 
 private static final Logger sportsLogger = XLog.tag("SPORTS").printers(
-            new FilePrinter.Builder(FileUtil.LOG_DIRECTORY_FILE.getPath())
-                    .fileNameGenerator(new CustomDateFileNameGenerator("sports"))
-                    .backupStrategy(new NeverBackupStrategy())
-                    .cleanStrategy(new NeverCleanStrategy())
-                    .flattener(new PatternFlattener("{d HH:mm:ss.SSS} {m}"))
-                    .build()).build();
+            new BatchedLogPrinter(FileUtil.LOG_DIRECTORY_FILE.getPath(), "sports", "{d HH:mm:ss.SSS} {m}", 0L)).build();
 
 private static final Logger memberLogger = XLog.tag("MEMBER").printers(
-            new FilePrinter.Builder(FileUtil.LOG_DIRECTORY_FILE.getPath())
-                    .fileNameGenerator(new CustomDateFileNameGenerator("member"))
-                    .backupStrategy(new NeverBackupStrategy())
-                    .cleanStrategy(new NeverCleanStrategy())
-                    .flattener(new PatternFlattener("{d HH:mm:ss.SSS} {m}"))
-                    .build()).build();
+            new BatchedLogPrinter(FileUtil.LOG_DIRECTORY_FILE.getPath(), "member", "{d HH:mm:ss.SSS} {m}", 0L)).build();
 
 private static final Logger protectLogger = XLog.tag("PROTECT").printers(
-            new FilePrinter.Builder(FileUtil.LOG_DIRECTORY_FILE.getPath())
-                    .fileNameGenerator(new CustomDateFileNameGenerator("protect"))
-                    .backupStrategy(new NeverBackupStrategy())
-                    .cleanStrategy(new NeverCleanStrategy())
-                    .flattener(new PatternFlattener("{d HH:mm:ss.SSS} {m}"))
-                    .build()).build();
+            new BatchedLogPrinter(FileUtil.LOG_DIRECTORY_FILE.getPath(), "protect", "{d HH:mm:ss.SSS} {m}", 0L)).build();
 
 private static final Logger switchVerifyLogger = XLog.tag("SWITCHVERIFY").printers(
-            new FilePrinter.Builder(FileUtil.LOG_DIRECTORY_FILE.getPath())
-                    .fileNameGenerator(new CustomDateFileNameGenerator("switchVerify"))
-                    .backupStrategy(new NeverBackupStrategy())
-                    .cleanStrategy(new NeverCleanStrategy())
-                    .flattener(new PatternFlattener("{d HH:mm:ss.SSS} {m}"))
-                    .build()).build();
+            new BatchedLogPrinter(FileUtil.LOG_DIRECTORY_FILE.getPath(), "switchVerify", "{d HH:mm:ss.SSS} {m}", 0L)).build();
 
     private static final Logger farmLogger = XLog.tag("FARM").printers(
-            new FilePrinter.Builder(FileUtil.LOG_DIRECTORY_FILE.getPath())
-                    .fileNameGenerator(new CustomDateFileNameGenerator("farm"))
-                    .backupStrategy(new NeverBackupStrategy())
-                    .cleanStrategy(new NeverCleanStrategy())
-                    .flattener(new PatternFlattener("{d HH:mm:ss.SSS} {m}"))
-                    .build()).build();
+            new BatchedLogPrinter(FileUtil.LOG_DIRECTORY_FILE.getPath(), "farm", "{d HH:mm:ss.SSS} {m}", 0L)).build();
 
     private static final Logger otherLogger = XLog.tag("OTHER").printers(
-            new FilePrinter.Builder(FileUtil.LOG_DIRECTORY_FILE.getPath())
-                    .fileNameGenerator(new CustomDateFileNameGenerator("other"))
-                    .backupStrategy(new NeverBackupStrategy())
-                    .cleanStrategy(new NeverCleanStrategy())
-                    .flattener(new PatternFlattener("{d HH:mm:ss.SSS} {m}"))
-                    .build()).build();
+            new BatchedLogPrinter(FileUtil.LOG_DIRECTORY_FILE.getPath(), "other", "{d HH:mm:ss.SSS} {m}", 0L)).build();
 
     private static final Logger infoLogger = XLog.tag("INFO").printers(
-            new FilePrinter.Builder(FileUtil.LOG_DIRECTORY_FILE.getPath())
-                    .fileNameGenerator(new CustomDateFileNameGenerator("info"))
-                    .backupStrategy(new NeverBackupStrategy())
-                    .cleanStrategy(new NeverCleanStrategy())
-                    .flattener(new PatternFlattener("{d HH:mm:ss.SSS} {m}"))
-                    .build()).build();
+            new BatchedLogPrinter(FileUtil.LOG_DIRECTORY_FILE.getPath(), "info", "{d HH:mm:ss.SSS} {m}", 0L)).build();
 
     private static final Logger errorLogger = XLog.tag("ERROR").printers(
-            new FilePrinter.Builder(FileUtil.LOG_DIRECTORY_FILE.getPath())
-                    .fileNameGenerator(new CustomDateFileNameGenerator("error"))
-                    .backupStrategy(new NeverBackupStrategy())
-                    .cleanStrategy(new NeverCleanStrategy())
-                    .flattener(new PatternFlattener("{d HH:mm:ss.SSS} {t}: {m}"))
-                    .build()).build();
+            new BatchedLogPrinter(FileUtil.LOG_DIRECTORY_FILE.getPath(), "error", "{d HH:mm:ss.SSS} {t}: {m}", 0L)).build();
 
     public static void i(String s) {
         // 运行日志是否写入由日志中心「运行日志」开关控制（不再受设置页旧开关影响）
@@ -253,7 +157,50 @@ private static final Logger switchVerifyLogger = XLog.tag("SWITCHVERIFY").printe
         }
     }
 
+    /** 本轮动作条数计数（P18-A）：本轮该模块写了几条业务日志，由 ModelTask 开跑/收尾取数。 */
+    /** v21238：改成 InheritableThreadLocal，模块线程里新开的子线程自动共享同一个计数数组 */
+    private static final ThreadLocal<int[]> ACTION_COUNTER = new InheritableThreadLocal<>();
+    /** v21233：跨线程兜底——非继承线程（线程池/宿主回调）里写的日志也算到最近开跑的这一轮 */
+    private static volatile int[] CURRENT_ACTION_COUNTER;
+
+    public static void startActionCount() {
+        int[] c = new int[]{0};
+        ACTION_COUNTER.set(c);
+        CURRENT_ACTION_COUNTER = c;
+    }
+
+    public static int stopActionCount() {
+        int[] c = ACTION_COUNTER.get();
+        if (c == null) {
+            c = CURRENT_ACTION_COUNTER;
+        }
+        int value = 0;
+        if (c != null) {
+            synchronized (c) {
+                value = c[0];
+            }
+        }
+        ACTION_COUNTER.remove();
+        if (c != null && CURRENT_ACTION_COUNTER == c) {
+            CURRENT_ACTION_COUNTER = null;
+        }
+        return value;
+    }
+
+    private static void countAction() {
+        int[] c = ACTION_COUNTER.get();
+        if (c == null) {
+            c = CURRENT_ACTION_COUNTER;
+        }
+        if (c != null) {
+            synchronized (c) {
+                c[0]++;
+            }
+        }
+    }
+
     public static void record(String str) {
+        countAction();
         runtime(str);
         // 是否写入「全部记录」由日志中心开关控制（不再受设置页旧开关影响）
         if (!LogConfig.isEnabled("record")) {
@@ -349,6 +296,33 @@ public static void switchVerify(String s) {
         if (LogConfig.isEnabled("switchVerify")) {
             switchVerifyLogger.i(s);
         }
+    }
+
+    private static final Logger goldenBeansLogger = XLog.tag("GOLDENBEANS").printers(
+            new BatchedLogPrinter(FileUtil.LOG_DIRECTORY_FILE.getPath(), "goldenbeans", "{d HH:mm:ss.SSS} {m}", 0L)).build();
+
+    /** 金豆模块日志（独立文件 goldenbeans.yyyy-MM-dd.log，日志中心「金豆」分组） */
+    public static void goldenBeans(String s) {
+        record(s);
+        if (LogConfig.isEnabled("goldenbeans")) {
+            goldenBeansLogger.i(s);
+        }
+    }
+
+    /** 本线程本轮是否还有未处理完的任务（Love 金豆模块调用） */
+    private static final ThreadLocal<Boolean> MODULE_UNRESOLVED = ThreadLocal.withInitial(() -> false);
+
+    public static void resetUnresolved() {
+        MODULE_UNRESOLVED.set(false);
+    }
+
+    public static void markUnresolved() {
+        MODULE_UNRESOLVED.set(true);
+    }
+
+    public static boolean isUnresolved() {
+        Boolean v = MODULE_UNRESOLVED.get();
+        return v != null && v;
     }
 
     public static void farm(String s) {

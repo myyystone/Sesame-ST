@@ -27,7 +27,7 @@
   "AntOcean|AutoAntOceanFishBlackList": "只构建名单",
   "AntOrchard|AutoAntOrchardTaskList": "只构建名单",
   "AntOrchard|AutoAntOrchardDrawTaskList": "只构建名单",
-  "AntOrchard|AutoGoldenBeansTaskList": "只构建名单",
+  "GoldenBeansModule|AutoGoldenBeansTaskList": "只构建名单",
   "AntOrchard|useBatchSpread": "依附施肥",
   "AntSports|AutoAntSportsTaskList": "只构建名单",
   "AntStall|AutoAntStallTaskList": "只构建名单",

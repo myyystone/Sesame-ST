@@ -43,11 +43,15 @@ public class AgriSupport {
             }
             periodId = first.optString("periodId", periodId);
             int valueBefore = personalInt(first, "supportAgriValue");
-            int claimedBefore = claimAll(first, periodId);
+            int[] claimBefore = claimAll(first, periodId);
+            int claimedBefore = claimBefore[0];
+            int unclaimed = claimBefore[1];
 
             int[] drawResult = draw(first);
             int drawnTimes = drawResult[0];
             int drawnManure = drawResult[1];
+            int leftoverDraw = drawResult.length > 2 ? drawResult[2] : 0;
+            boolean drawStopped = drawResult.length > 3 && drawResult[3] == 1;
 
             JSONObject last = first;
             int claimedAfter = 0;
@@ -55,8 +59,17 @@ public class AgriSupport {
                 JSONObject again = query(periodId);
                 if (again != null) {
                     last = again;
-                    claimedAfter = claimAll(again, periodId);
+                    int[] claimAfter = claimAll(again, periodId);
+                    claimedAfter = claimAfter[0];
+                    unclaimed = claimAfter[1];
                 }
+            }
+            // 今日概览（P18 收尾）：只把“被拦/失败打断后确实还剩”的报成没弄完，按设计留给下轮的不报
+            if (unclaimed > 0) {
+                io.github.stone.sesame.util.ModuleStats.addLeft("农场：助农奖励还有 " + unclaimed + " 档没领到");
+            }
+            if (drawStopped && leftoverDraw > 0) {
+                io.github.stone.sesame.util.ModuleStats.addLeft("农场：助农抽奖还剩 " + leftoverDraw + " 次没抽");
             }
 
             boolean acted = drawnTimes > 0 || claimedBefore > 0 || claimedAfter > 0;
@@ -117,17 +130,18 @@ public class AgriSupport {
         }
     }
 
-    /** 逐档领取，服务端一次只认一个 stageId，按返回顺序领取 */
-    private static int claimAll(JSONObject res, String periodId) {
+    /** 逐档领取，服务端一次只认一个 stageId，按返回顺序领取；返回 {已领档数, 该领未领到的档数} */
+    private static int[] claimAll(JSONObject res, String periodId) {
         int claimed = 0;
+        int unclaimed = 0;
         try {
             JSONObject personal = res.optJSONObject("personal");
             if (personal == null) {
-                return 0;
+                return new int[]{0, 0};
             }
             JSONArray stages = personal.optJSONArray("stages");
             if (stages == null) {
-                return 0;
+                return new int[]{0, 0};
             }
             for (int i = 0; i < stages.length(); i++) {
                 JSONObject stage = stages.optJSONObject(i);
@@ -140,6 +154,8 @@ public class AgriSupport {
                 }
                 if (claimOne(periodId, stageId, stageRewardName(stage))) {
                     claimed++;
+                } else {
+                    unclaimed++;
                 }
                 TimeUtil.sleep(RandomUtil.nextInt(1200, 2600));
             }
@@ -147,7 +163,7 @@ public class AgriSupport {
             Log.error(TAG, "claimAll err:");
             Log.printStackTrace(TAG, t);
         }
-        return claimed;
+        return new int[]{claimed, unclaimed};
     }
 
     private static boolean claimOne(String periodId, String stageId, String prizeName) {
@@ -178,15 +194,18 @@ public class AgriSupport {
         }
     }
 
-    /** 抽奖：按响应里的剩余次数决定连抽几轮 */
+    /** 抽奖：按响应里的剩余次数决定连抽几轮；返回 {次数, 肥料, 结束后剩余次数, 是否因失败中断(1/0)} */
     private static int[] draw(JSONObject res) {
         int times = 0;
         int manure = 0;
+        int remainAfter = 0;
+        int failedStop = 0;
         try {
             int available = personalInt(res, "availableDrawTimes");
+            remainAfter = Math.max(0, available);
             if (available <= 0) {
                 Log.i(TAG, "助农行动本轮无抽奖次数，跳过刮卡");
-                return new int[]{0, 0};
+                return new int[]{0, 0, 0, 0};
             }
             String activityId = DEFAULT_ACTIVITY_ID;
             String sceneCode = DEFAULT_SCENE_CODE;
@@ -208,11 +227,13 @@ public class AgriSupport {
                 int batch = Math.min(available, BATCH_MAX);
                 String batchRes = AntOrchardRpcCall.batchDrawAgriGoods(activityId, sceneCode, batch);
                 if (batchRes == null || batchRes.isEmpty()) {
+                    failedStop = 1;
                     break;
                 }
                 JSONObject jo = new JSONObject(batchRes);
                 if (!"100000000".equals(jo.optString("code"))) {
                     Log.i(TAG, "batchDraw 未成功：" + brief(batchRes));
+                    failedStop = 1;
                     break;
                 }
                 int okCount = 0;
@@ -253,15 +274,18 @@ public class AgriSupport {
                     available -= okCount;
                 }
                 if (okCount == 0) {
+                    failedStop = 1;
                     break;
                 }
+                remainAfter = Math.max(0, available);
                 TimeUtil.sleep(RandomUtil.nextInt(2500, 4500));
             }
         } catch (Throwable t) {
+            failedStop = 1;
             Log.error(TAG, "draw err:");
             Log.printStackTrace(TAG, t);
         }
-        return new int[]{times, manure};
+        return new int[]{times, manure, remainAfter, failedStop};
     }
 
     private static int drawBalance(JSONObject jo) {

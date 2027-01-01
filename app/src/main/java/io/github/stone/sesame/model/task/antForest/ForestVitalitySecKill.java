@@ -202,6 +202,13 @@ public final class ForestVitalitySecKill {
                 () -> hotChannel(target), hotAt))) {
             scheduled++;
         }
+        // P19（D56）：整点前 30 秒拿短时唤醒锁（3 分钟上限）；之后每枪续锁，窗口结束才放
+        long wakeAt = target - 30_000L;
+        if (wakeAt > now && model.addChildTask(new ModelTask.ChildModelTask(
+                "ForestVitalityWake_" + target, CHILD_GROUP,
+                () -> io.github.stone.sesame.util.TaskWakeLock.hold("forestSecKill", 180_000L), wakeAt))) {
+            scheduled++;
+        }
         for (long offset : BURST_OFFSETS_MS) {
             if (scheduleShot(model, target, offset, now)) {
                 scheduled++;
@@ -475,6 +482,8 @@ public final class ForestVitalitySecKill {
             if (model != null && !isEnabled(model)) {
                 return;
             }
+            // P19（D56）：每枪续一次唤醒锁（3 分钟上限），窗口结束才放（放在开关检查之后，关了就不拿锁）
+            io.github.stone.sesame.util.TaskWakeLock.hold("forestSecKill", 180_000L);
             beginSecKillRound(target);
             // 服务端按自己的整点放库存：本机快/慢多少就整体挪多少
             long fireLocal = localFireMillis(target + offset);
@@ -489,6 +498,11 @@ public final class ForestVitalitySecKill {
             // 仅窗口末次尝试滚动到下一轮，避免同一整点的多次尝试各排一遍下一轮
             if (offset >= RETRY_WINDOW_MS) {
                 rescheduleNextDay(target);
+                // P19（D56）：窗口结束（末次补枪）归还唤醒锁
+                try {
+                    io.github.stone.sesame.util.TaskWakeLock.release();
+                } catch (Throwable ignored) {
+                }
             }
         }
     }
@@ -816,6 +830,13 @@ public final class ForestVitalitySecKill {
                 || text.contains("风控") || text.contains("安全验证") || text.contains("操作频繁")
                 || text.contains("操作过于频繁") || text.contains("风险操作") || text.contains("账号异常")
                 || text.contains("CAPTCHA") || text.contains("封禁") || text.contains("CHEATING")) {
+            // v21233：风控计数改由 RPC 桥对每条响应统一记一次，这里不再重复计数
+            // P19（D55）：自己判出的风控（1009 等）也触发“当前模块降速 5 分钟”（只降速、不改行为）
+            try {
+                io.github.stone.sesame.model.base.TaskRateLimiter.reportModuleRisk(
+                        io.github.stone.sesame.util.ModuleStats.currentModule(), 1000L);
+            } catch (Throwable ignored) {
+            }
             return Outcome.RISK;
         }
         if (text.contains("秒杀未开始") || text.contains("尚未开始") || text.contains("还未开始")

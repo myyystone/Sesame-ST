@@ -1532,8 +1532,11 @@ public final class MiniProgramCaptureHook {
 
     // ==================== 7. WebView & UC WebView 调试 + JS 抓包 ====================
 
+    /** 已开启 WebView 调试的类（P20 D57：抓包关掉时复位，之后再开能重新启用） */
+    private static final Set<String> webViewDebugOn = Collections.synchronizedSet(new HashSet<String>());
+
     private static void enableWebViewDebuggingOnce(final Class<?> webViewClass, final String className) {
-        if (!hookedKeys.add("WV_DBG:" + className)) {
+        if (!webViewDebugOn.add(className)) {
             return;
         }
         try {
@@ -1547,6 +1550,36 @@ public final class MiniProgramCaptureHook {
                     }
                 }
             });
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /**
+     * 关掉抓包开关时复位 WebView 调试（P20 D57，对齐 F 3.9.7）：chrome://inspect 不再可连；
+     * 清掉“已开启”标记，下次开关打开后可重新启用。
+     */
+    public static void resetWebViewDebugging() {
+        try {
+            webViewDebugOn.clear();
+            for (String className : new String[]{CLS_ANDROID_WEBVIEW, CLS_UC_WEBVIEW}) {
+                try {
+                    final Class<?> clazz = XposedHelpers.findClass(className, hostClassLoader);
+                    if (clazz == null) {
+                        continue;
+                    }
+                    new Handler(Looper.getMainLooper()).post(new Runnable() {
+                        @Override
+                        public void run() {
+                            try {
+                                XposedHelpers.callStaticMethod(clazz, "setWebContentsDebuggingEnabled", false);
+                            } catch (Throwable ignored) {
+                            }
+                        }
+                    });
+                } catch (Throwable ignored) {
+                }
+            }
+            Log.mini("WebView调试已复位 进程=" + hostProcessName);
         } catch (Throwable ignored) {
         }
     }

@@ -12,6 +12,7 @@ import io.github.stone.sesame.model.task.antForest.AntForestV2;
 import io.github.stone.sesame.model.task.friend.FriendModel;
 
 import io.github.stone.sesame.model.task.antMember.AntMember;
+import io.github.stone.sesame.model.task.goldenBeans.GoldenBeansModule;
 import io.github.stone.sesame.model.task.antOcean.AntOcean;
 import io.github.stone.sesame.model.task.antOrchard.AntOrchard;
 import io.github.stone.sesame.model.task.antSports.AntSports;
@@ -37,6 +38,8 @@ public class ModelOrder {
         clazzList.add(AntOcean.class);
         clazzList.add(AntSports.class);
         clazzList.add(AntMember.class);
+        // 放在农场、会员之后：保留“先农场用肥料、先会员炼金，再用剩余资源换金豆”的资源顺序。
+        clazzList.add(GoldenBeansModule.class);
         clazzList.add(GreenFinance.class);
         clazzList.add(OtherTask.class);
 

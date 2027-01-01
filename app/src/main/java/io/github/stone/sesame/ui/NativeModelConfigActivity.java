@@ -133,6 +133,7 @@ public class NativeModelConfigActivity extends BaseActivity {
     /** 选人页的列表区域（普通单列或庄园套装两列都放在这里，搜索只过滤这里）。 */
     private LinearLayout selListArea;
     private TextView selAllButton;
+    private TextView selInvertButton;
     private TextView selCountText;
     private String selKeyword = "";
     private boolean selDirty;
@@ -185,6 +186,8 @@ public class NativeModelConfigActivity extends BaseActivity {
         final Object source;
         boolean checked;
         int count;
+        /** 候选列表原始顺序：取消勾选后按该顺序回到未选区，与重新进入列表时的顺序一致。 */
+        int candidateOrder = Integer.MAX_VALUE;
 
         SelRow(String id, String name, boolean checked, int count) {
             this(id, name, checked, count, null);
@@ -1705,13 +1708,10 @@ public class NativeModelConfigActivity extends BaseActivity {
         return GlobalConfig.isInherit(userId, curModel.getCode(), field.getCode());
     }
 
-    /** 显示名：种花大作战 / 本地主题 组内自带的「组名 | 」前缀在组标题下重复，显示时省略 */
+    /** 显示名：本地主题 组内自带的「组名 | 」前缀在组标题下重复，显示时省略 */
     private String displayFieldTitle(String raw) {
         if (raw == null) {
             return "";
-        }
-        if (raw.startsWith("种花大作战 | ")) {
-            return raw.substring("种花大作战 | ".length());
         }
         if (raw.startsWith("本地主题 | ")) {
             return raw.substring("本地主题 | ".length());
@@ -1725,12 +1725,7 @@ public class NativeModelConfigActivity extends BaseActivity {
             return false;
         }
         String code = field.getCode();
-        return "flowerManualToken".equals(code)
-                || "flowerManualSecret".equals(code)
-                || "flowerAssistListUrl".equals(code)
-                || "flowerAssistPushUrl".equals(code)
-                || "flowerRecordPushUrl".equals(code)
-                || "localThemeName".equals(code)
+        return "localThemeName".equals(code)
                 || "addContactPrefix".equals(code);
     }
 
@@ -2819,9 +2814,20 @@ public class NativeModelConfigActivity extends BaseActivity {
                 if (!added.contains(entry.getKey())) {
                     selRows.add(new SelRow(entry.getKey(),
                             TextUtils.isEmpty(entry.getValue()) ? entry.getKey() : entry.getValue(),
-                            false, 1, selSources.get(entry.getKey())));
+                            false, defaultSelectCount(), selSources.get(entry.getKey())));
                     added.add(entry.getKey());
                 }
+            }
+            // 记录候选列表原始顺序：普通/带次数名单取消勾选后按原候选顺序回到未选区
+            Map<String, Integer> candidateOrder = new LinkedHashMap<>();
+            int order = 0;
+            for (String id : nameById.keySet()) {
+                candidateOrder.put(id, order++);
+            }
+            for (int i = 0; i < selRows.size(); i++) {
+                SelRow row = selRows.get(i);
+                Integer idx = candidateOrder.get(row.id);
+                row.candidateOrder = idx != null ? idx : (1000000 + i);
             }
         }
 
@@ -2857,7 +2863,12 @@ public class NativeModelConfigActivity extends BaseActivity {
         added.add(id);
         String name = nameById.get(id);
         selRows.add(new SelRow(id, TextUtils.isEmpty(name) ? id : name, checkedIds.contains(id),
-                counts.containsKey(id) ? counts.get(id) : 1, selSources.get(id)));
+                counts.containsKey(id) ? counts.get(id) : defaultSelectCount(), selSources.get(id)));
+    }
+
+    /** 带次数名单未设置过数量时的默认次数：只有“浇水|好友列表”默认3，其他名单保持默认1。 */
+    private int defaultSelectCount() {
+        return selField != null && "waterFriendList".equals(selField.getCode()) ? 3 : 1;
     }
 
     private void renderSelect() {
@@ -2869,6 +2880,17 @@ public class NativeModelConfigActivity extends BaseActivity {
         selAllButton = smallButton(allVisibleChecked() ? "取消全选" : "全选", UiKit.BLUE);
         selAllButton.setOnClickListener(v -> toggleAllVisibleSelection());
         bar.addView(selAllButton);
+
+        selInvertButton = null;
+        // 反选只对多选类开放：装扮焕新两栏（确认不改）与单选名单（确认不改）不提供
+        if (!selOrnamentsSplit && selField != null && !"SELECT_ONE".equals(selField.getType())) {
+            selInvertButton = smallButton("反选", UiKit.BLUE);
+            selInvertButton.setOnClickListener(v -> toggleInvertVisibleSelection());
+            LinearLayout.LayoutParams invertParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            invertParams.leftMargin = UiKit.dp(this, 8);
+            bar.addView(selInvertButton, invertParams);
+        }
 
         selSearch = new EditText(this);
         selSearch.setHint("搜索…");
@@ -3066,14 +3088,131 @@ public class NativeModelConfigActivity extends BaseActivity {
         }
         if (changed) {
             selDirty = true;
-        }
-        updateAllSelRowViews();
-        updateSelCount();
-        if (selAllButton != null) {
-            selAllButton.setText(allVisibleChecked() ? "取消全选" : "全选");
+            if (canReorderPlainRows()) {
+                reorderPlainSelRows();
+                refreshSelectRowsKeepingScroll();
+            } else {
+                updateAllSelRowViews();
+                updateSelCount();
+                updateSelAllButtonLabel();
+            }
+        } else {
+            updateSelAllButtonLabel();
         }
         if (isToggleSelectField()) {
             commitSelectValues();
+        }
+    }
+
+    /** 反选：只作用于当前搜索筛选出的可见行；路线主题的兜底主题保持勾选。 */
+    private void toggleInvertVisibleSelection() {
+        if (selField == null || selOrnamentsSplit || "SELECT_ONE".equals(selField.getType())) {
+            return;
+        }
+        boolean changed = false;
+        for (SelRow row : selRows) {
+            if (!rowMatches(row)) {
+                continue;
+            }
+            boolean target;
+            if (isWalkThemeSelect() && row.id != null && row.id.equals(selFallbackThemeId)) {
+                target = true;
+            } else {
+                target = !row.checked;
+            }
+            if (row.checked != target) {
+                changed = true;
+            }
+            row.checked = target;
+        }
+        if (!changed) {
+            updateSelAllButtonLabel();
+            return;
+        }
+        selDirty = true;
+        if (selOrdered) {
+            stablePartitionCheckedFirst();
+            renderSelect();
+        } else {
+            reorderPlainSelRows();
+            refreshSelectRowsKeepingScroll();
+        }
+        if (isToggleSelectField()) {
+            commitSelectValues();
+        }
+    }
+
+    private void updateSelAllButtonLabel() {
+        if (selAllButton != null) {
+            selAllButton.setText(allVisibleChecked() ? "取消全选" : "全选");
+        }
+    }
+
+    /** 普通多选/带次数名单可即时重排；有序名单走原逻辑，装扮两栏与单选名单确认不改。 */
+    private boolean canReorderPlainRows() {
+        if (selField == null || selOrnamentsSplit || selOrdered) {
+            return false;
+        }
+        return !"SELECT_ONE".equals(selField.getType());
+    }
+
+    /**
+     * 稳定重排：已选保持原有相对顺序排前面；未选按候选列表原始顺序排后面。
+     * 与重新进入选择页时的顺序一致，不改变已选项目之间的先后语义。
+     */
+    private void reorderPlainSelRows() {
+        List<SelRow> checked = new ArrayList<>();
+        List<SelRow> unchecked = new ArrayList<>();
+        for (SelRow row : selRows) {
+            if (row.checked) {
+                checked.add(row);
+            } else {
+                unchecked.add(row);
+            }
+        }
+        Collections.sort(unchecked, (a, b) -> Integer.compare(a.candidateOrder, b.candidateOrder));
+        selRows.clear();
+        selRows.addAll(checked);
+        selRows.addAll(unchecked);
+    }
+
+    /** 有序名单反选后保持“已选连续在前、未选在后”，已选内部相对顺序不变。 */
+    private void stablePartitionCheckedFirst() {
+        List<SelRow> checked = new ArrayList<>();
+        List<SelRow> unchecked = new ArrayList<>();
+        for (SelRow row : selRows) {
+            if (row.checked) {
+                checked.add(row);
+            } else {
+                unchecked.add(row);
+            }
+        }
+        selRows.clear();
+        selRows.addAll(checked);
+        selRows.addAll(unchecked);
+    }
+
+    /** 仅重建名单列表区并保持当前滚动位置，不重建顶部工具栏与搜索框。 */
+    private void refreshSelectRowsKeepingScroll() {
+        if (selListArea == null) {
+            return;
+        }
+        final int y = overlayScroll == null ? 0 : overlayScroll.getScrollY();
+        selListArea.removeAllViews();
+        if (selOrnamentsSplit) {
+            buildOrnamentsColumns();
+        } else {
+            buildPlainSelectRows();
+        }
+        filterSelRows(selListArea);
+        updateSelCount();
+        updateSelAllButtonLabel();
+        if (overlayScroll != null) {
+            overlayScroll.post(() -> {
+                View child = overlayScroll.getChildCount() > 0 ? overlayScroll.getChildAt(0) : null;
+                int max = child == null ? 0 : Math.max(0, child.getHeight() - overlayScroll.getHeight());
+                overlayScroll.scrollTo(0, Math.min(y, max));
+            });
         }
     }
 
@@ -3348,10 +3487,13 @@ public class NativeModelConfigActivity extends BaseActivity {
                 renderSelect();
                 return;
             }
-            updateAllSelRowViews();
-            updateSelCount();
-            if (selAllButton != null) {
-                selAllButton.setText(allVisibleChecked() ? "取消全选" : "全选");
+            if (canReorderPlainRows()) {
+                reorderPlainSelRows();
+                refreshSelectRowsKeepingScroll();
+            } else {
+                updateAllSelRowViews();
+                updateSelCount();
+                updateSelAllButtonLabel();
             }
             if (isToggleSelectField()) {
                 commitSelectValues();
@@ -3406,10 +3548,13 @@ public class NativeModelConfigActivity extends BaseActivity {
                         }
                         item.checked = false;
                         selDirty = true;
-                        updateAllSelRowViews();
-                        updateSelCount();
-                        if (selAllButton != null) {
-                            selAllButton.setText(allVisibleChecked() ? "取消全选" : "全选");
+                        if (canReorderPlainRows()) {
+                            reorderPlainSelRows();
+                            refreshSelectRowsKeepingScroll();
+                        } else {
+                            updateAllSelRowViews();
+                            updateSelCount();
+                            updateSelAllButtonLabel();
                         }
                         ToastUtil.show(this, "已从当前配置列表移除");
                     }

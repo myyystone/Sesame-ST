@@ -72,6 +72,7 @@ public class AntDodo extends ModelTask {
     private ChoiceModelField giftToFriendMedalGenerationStatusType;
     private ChoiceModelField giftToFriendFantasticLevelType;
     private SelectModelField giftToFriendList;
+    private BooleanModelField comboRevealEnergy;
 
     @Override
     public ModelFields getFields() {
@@ -99,6 +100,7 @@ public class AntDodo extends ModelTask {
         modelFields.addField(giftToFriendMedalGenerationStatusType = new ChoiceModelField("giftToFriendMedalGenerationStatusType", "赠送卡片 | 勋章合成状态", MedalGenerationStatusType.ALL, MedalGenerationStatusType.nickNames));
         modelFields.addField(giftToFriendFantasticLevelType = new ChoiceModelField("giftToFriendFantasticLevelType", "赠送卡片 | 最低等级", FantasticLevelType.COMMON, FantasticLevelType.nickNames));
         modelFields.addField(giftToFriendList = new SelectModelField("giftToFriendList", "赠送卡片 | 好友列表", new LinkedHashSet<>(), AlipayUser::getList, "会赠送所有满足条件的卡片给已选择的好友"));
+        modelFields.addField(comboRevealEnergy = new BooleanModelField("comboRevealEnergy", "开奖能量 | 开启", false));
         return modelFields;
     }
 
@@ -133,6 +135,9 @@ public class AntDodo extends ModelTask {
             if (scratchCard.getValue()) {
                 scratchAnimalCard();
             }
+            if (comboRevealEnergy.getValue()) {
+                claimComboRevealEnergy();
+            }
             if (bookMedal.getValue()) {
                 generateBookMedal();
             }
@@ -144,6 +149,45 @@ public class AntDodo extends ModelTask {
             dodoInfo();
         } catch (Throwable t) {
             Log.error(TAG, "AntoDodo.start.run err:");
+            Log.printStackTrace(TAG, t);
+        }
+    }
+
+    /**
+     * 领取物种开奖能量（comboRevealEnergy）：首页 combination.revealStatus 为 CLAIMABLE 时调用 provideEnergy。
+     * 能量入口在「物种」，到账记录显示在森林。
+     */
+    private void claimComboRevealEnergy() {
+        if (Status.hasFlagToday("dodo::comboRevealEnergy")) {
+            return;
+        }
+        try {
+            JSONObject jo = new JSONObject(AntDodoRpcCall.homePage());
+            if (!MessageUtil.checkResultCode(TAG, jo)) {
+                return;
+            }
+            JSONObject data = jo.optJSONObject("data");
+            JSONObject combination = data == null ? null : data.optJSONObject("combination");
+            if (combination == null || !"CLAIMABLE".equals(combination.optString("revealStatus"))) {
+                return;
+            }
+            String userId = UserIdMap.getCurrentUid();
+            if (userId == null || userId.isEmpty()) {
+                return;
+            }
+            jo = new JSONObject(AntDodoRpcCall.provideEnergy(userId));
+            if (MessageUtil.checkResultCode(TAG, jo)) {
+                JSONObject result = jo.optJSONObject("data");
+                int energyValue = result == null ? 0 : result.optInt("energyValue", 0);
+                if (energyValue > 0) {
+                    Log.forest("神奇物种🦕开奖能量获得" + energyValue + "g能量");
+                }
+                Status.flagToday("dodo::comboRevealEnergy");
+            } else if (MessageUtil.isAlreadyDone(jo)) {
+                Status.flagToday("dodo::comboRevealEnergy");
+            }
+        } catch (Throwable t) {
+            Log.error(TAG, "claimComboRevealEnergy err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -477,9 +521,11 @@ public class AntDodo extends ModelTask {
                 }
                 if (index >= 0) {
                     int leftFreeQuota = jo.getInt("leftFreeQuota");
+                    int okCount = 0;
                     for (int j = 0; j < leftFreeQuota; j++) {
                         jo = new JSONObject(AntDodoRpcCall.collect());
                         if (MessageUtil.checkResultCode(TAG, jo)) {
+                            okCount++;
                             data = jo.getJSONObject("data");
                             JSONObject animal = data.getJSONObject("animal");
                             Log.dodo("神奇物种🦕每日抽卡" + getAnimalInfo(animal));
@@ -488,6 +534,10 @@ public class AntDodo extends ModelTask {
                             }
                             checkAnimalAndGiftToFriend(animal, data.optJSONObject("collectDetail"));
                         }
+                    }
+                    if (okCount < leftFreeQuota) {
+                        io.github.stone.sesame.util.ModuleStats.addLeft(
+                                "物种：今日免费抽卡还剩 " + (leftFreeQuota - okCount) + " 次没抽成");
                     }
                 }
             }

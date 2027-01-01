@@ -48,14 +48,6 @@ public class OtherTask extends ModelTask {
     private BooleanModelField animalGuessBet;
     private IntegerModelField animalGuessBetLimit;
     private ChoiceModelField animalGuessPick;
-    private BooleanModelField flowerEnable;
-    private BooleanModelField flowerAutoTask;
-    private BooleanModelField flowerShareEnable;
-    private StringModelField flowerManualToken;
-    private StringModelField flowerManualSecret;
-    private StringModelField flowerAssistListUrl;
-    private StringModelField flowerAssistPushUrl;
-    private StringModelField flowerRecordPushUrl;
     private BooleanModelField localThemeEnable;
     private StringModelField localThemeName;
 
@@ -104,15 +96,6 @@ public class OtherTask extends ModelTask {
         modelFields.addField(animalGuessPick = new ChoiceModelField(
                 "animalGuessPick", "动物竞猜 | 押注对象", 0,
                 new String[]{"榜首", "固定饿小宝", "随机", "押冷门"}));
-        modelFields.addField(flowerEnable = new BooleanModelField("flowerEnable", "开启种花大作战(实验)", false));
-        modelFields.addField(flowerAutoTask = new BooleanModelField("flowerAutoTask", "种花大作战 | 自动任务", false));
-        modelFields.addField(flowerShareEnable = new BooleanModelField("flowerShareEnable", "种花大作战 | 口令助力", false));
-        modelFields.addField(flowerManualToken = new StringModelField("flowerManualToken", "种花大作战 | 手动Token(可选)", ""));
-        modelFields.addField(flowerManualSecret = new StringModelField("flowerManualSecret", "种花大作战 | 手动助力口令(可选)", ""));
-        modelFields.addField(flowerAssistListUrl = new StringModelField("flowerAssistListUrl", "种花大作战 | 口令池-取列表URL", ""));
-        modelFields.addField(flowerAssistPushUrl = new StringModelField("flowerAssistPushUrl", "种花大作战 | 口令池-上传URL", ""));
-        modelFields.addField(flowerRecordPushUrl = new StringModelField("flowerRecordPushUrl", "种花大作战 | 口令池-记录URL", ""));
-
         // ===== 手动任务（2026-12-11 自 love 1.5.39 移植）：点按钮立即执行一次，不弹确认框 =====
         modelFields.addField(new EmptyModelField("manualWhackMole", "手动执行 | 森林打地鼠",
                 (ctx) -> sendManual(ctx, "whackMole", "森林打地鼠"), true));
@@ -594,16 +577,6 @@ public class OtherTask extends ModelTask {
                         animalGuessPick.getValue() == null ? 0 : animalGuessPick.getValue());
             } catch (Throwable t) {
                 Log.error(TAG, "动物竞猜异常:");
-                Log.printStackTrace(TAG, t);
-            }
-        }
-        if (Boolean.TRUE.equals(flowerEnable.getValue())) {
-            try {
-                io.github.stone.sesame.model.task.plantingFlowers.PlantingFlowersRunner.runOnce(
-                        Boolean.TRUE.equals(flowerAutoTask.getValue()),
-                        flowerManualToken.getValue());
-            } catch (Throwable t) {
-                Log.error(TAG, "种花大作战异常:");
                 Log.printStackTrace(TAG, t);
             }
         }

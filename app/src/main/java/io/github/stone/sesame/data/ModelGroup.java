@@ -16,6 +16,7 @@ public enum ModelGroup {
     , ORCHARD("ORCHARD", "农场", "svg/group/orchard.svg")
     , SPORTS("SPORTS", "运动", "svg/group/sports.svg")
     , MEMBER("MEMBER", "会员", "svg/group/member.svg")
+    , GOLDENBEANS("GOLDENBEANS", "金豆", "svg/group/goldenbeans.svg")
     , OTHER("OTHER", "其他", "svg/group/other.svg")
 
     ;

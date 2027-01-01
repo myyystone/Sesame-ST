@@ -19,6 +19,7 @@ import io.github.stone.sesame.model.task.readingDada.ReadingDada;
 import io.github.stone.sesame.util.*;
 import io.github.stone.sesame.util.idMap.AntFarmDoFarmTaskListMap;
 import io.github.stone.sesame.model.task.antGame.TaskAlternative;
+import io.github.stone.sesame.model.task.antGame.MiniGameTaskTable;
 import io.github.stone.sesame.util.idMap.AntStallTaskListMap;
 import io.github.stone.sesame.util.idMap.UserIdMap;
 
@@ -806,7 +807,30 @@ public class AntStall extends ModelTask {
                     }
                     continue;
                 }
-                
+
+                //游戏/第三方跳转类任务统一先走链接模拟（无适配/非此类返回 false，不占次数）；
+                //成功后回查任务列表，确认完成才领奖，失败下轮可重试
+                String stallUrl = bizInfo.optString("targetUrl", bizInfo.optString("taskJumpUrl", ""));
+                boolean stallGameTask = MiniGameTaskTable.matchesTitle(title)
+                        || stallUrl.contains("jumpAction=") || stallUrl.contains("userToken=");
+                if (!stallUrl.isEmpty() && stallGameTask && TaskAlternative.handleGameTask(
+                        new TaskAlternative.GameTask("AntStallTaskList", title,
+                                bizInfo.optString("desc", bizInfo.optString("taskDesc")), stallUrl, taskStatus)
+                                .bizKey(taskType)
+                                .rights(task.optInt("rightsTimes", 0), task.optInt("rightsTimesLimit", 0))
+                                .taskSceneCode(task.optString("sceneCode", "ANTSTALL_TASK"))
+                                .scene(task.optString("sceneCode", "ANTSTALL_TASK"), "AST")
+                                .taskMode(task.optString("taskMode", ""))
+                                .taskPlayType(task.optString("taskPlayType",
+                                        task.optString("taskProdPlayType", ""))))) {
+                    TimeUtil.sleep(1000);
+                    if (isStallTaskDone(taskType)) {
+                        Log.stall("新村任务🧾完成[" + title + "]");
+                        receiveTaskAward(taskType, title);
+                    }
+                    continue;
+                }
+
                 //有剩余档位时循环推满
                 int timesToDo = TaskAlternative.rightsTimesToDo(rightsTimes, rightsTimesLimit);
                 for (int cnt = 0; cnt < timesToDo; cnt++) {
@@ -1101,6 +1125,34 @@ public class AntStall extends ModelTask {
     }
     
     // 捐赠项目
+    /** 拉取新村任务列表，判断 taskType 对应任务是否已完成/已领或已消失（原 TaskAttemptPolicy.probeByList 的最小等价实现）。 */
+    private static boolean isStallTaskDone(String taskType) {
+        try {
+            JSONObject jo = new JSONObject(AntStallRpcCall.taskList());
+            if (!MessageUtil.checkResultCode(TAG, jo)) {
+                return false;
+            }
+            JSONArray ja = jo.optJSONArray("taskModels");
+            if (ja == null) {
+                return false;
+            }
+            for (int i = 0; i < ja.length(); i++) {
+                JSONObject t = ja.optJSONObject(i);
+                if (t == null) {
+                    continue;
+                }
+                if (taskType.equals(t.optString("taskType"))) {
+                    String st = t.optString("taskStatus");
+                    return "FINISHED".equals(st) || "RECEIVED".equals(st);
+                }
+            }
+            return true;
+        } catch (Throwable t) {
+            Log.printStackTrace(TAG, t);
+            return false;
+        }
+    }
+
     private void projectList() {
         if (!canDonateToday()) {
             return;

@@ -260,6 +260,8 @@ public class TaskCommon {
             return;
         }
         ForestRestrictStore.record(uid, resultDesc);
+        // 今日概览（P18-A）：记一次“被限制”，只计数不改流程
+        io.github.stone.sesame.util.ModuleStats.noteRestricted();
         forestRestrictTip = resultDesc;
         if (probing) {
             forestProbeActiveMap.remove(uid);

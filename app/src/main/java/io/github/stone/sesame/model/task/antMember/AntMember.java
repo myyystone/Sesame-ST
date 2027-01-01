@@ -68,6 +68,8 @@ public class AntMember extends ModelTask {
         return ModelGroup.MEMBER;
     }
     
+    /** 今日概览（P18 收尾）：本轮积分待领复核后仍在清单里的笔数；在 queryPointCert 里重置与累加 */
+    private int memberPointPendingCount = 0;
     private BooleanModelField AntMemberTask;
     private BooleanModelField AutoAntMemberTaskList;
     private SelectModelField AntMemberTaskList;
@@ -112,11 +114,6 @@ public class AntMember extends ModelTask {
     // love 玩法已于 2026-12-11 迁到 OtherTask（其他任务），字段 code 不变
     private BooleanModelField sesameAlchemy;
     private BooleanModelField sesameAlchemySign;
-    private BooleanModelField sesameAlchemyGoldenBean;
-    private BooleanModelField sesameAlchemyGoldBeanGame;
-    private BooleanModelField sesameAlchemyBeanExchange;
-    private IntegerModelField sesameAlchemyBeanLimit;
-    private IntegerModelField sesameAlchemyReserveZml;
     private BooleanModelField pointTreasureBox;
     // 芝麻树（D13，Love 1.6.6 + 1.6.9）
     private BooleanModelField sesameTreeTask;
@@ -154,17 +151,12 @@ public class AntMember extends ModelTask {
         modelFields.addField(WelfareFundTaskList = new SelectModelField("WelfareFundTaskList", "福利金任务 | 黑名单列表", new LinkedHashSet<>(), AlipayWelfareFundTaskList::getList));
         WelfareFundTaskList.setParentCode("AutoWelfareFundTaskList");
         modelFields.addField(collectSesame = new BooleanModelField("collectSesame", "芝麻粒 | 芝麻粒任务", false));
-        modelFields.addField(sesameAlchemyGoldBeanGame = new BooleanModelField("sesameAlchemyGoldBeanGame", "芝麻信用 | 金豆夺宝小游戏", false));
         modelFields.addField(sesameAlchemyGrainTask = new BooleanModelField("sesameAlchemyGrainTask", "芝麻粒 | 芝麻炼金任务", false));
         modelFields.addField(AutoMemberCreditSesameTaskList = new BooleanModelField("AutoMemberCreditSesameTaskList", "芝麻粒任务 | 推荐黑白名单", true));
         modelFields.addField(MemberCreditSesameTaskList = new SelectModelField("MemberCreditSesameTaskList", "芝麻粒任务 | 黑名单列表", new LinkedHashSet<>(), AlipayMemberCreditSesameTaskList::getList));
         modelFields.addField(SesameGrowthBehavior = new BooleanModelField("SesameGrowthBehavior", "攒芝麻分进度", false));
         modelFields.addField(sesameAlchemy = new BooleanModelField("sesameAlchemy", "芝麻炼金 | 消耗芝麻粒炼金", false));
         modelFields.addField(sesameAlchemySign = new BooleanModelField("sesameAlchemySign", "芝麻炼金 | 签到", false));
-        modelFields.addField(sesameAlchemyGoldenBean = new BooleanModelField("sesameAlchemyGoldenBean", "炼金金豆 | 任务签到领奖", false));
-        modelFields.addField(sesameAlchemyBeanExchange = new BooleanModelField("sesameAlchemyBeanExchange", "炼金金豆 | 芝麻粒换金豆", false));
-        modelFields.addField(sesameAlchemyBeanLimit = new IntegerModelField("sesameAlchemyBeanLimit", "炼金金豆 | 当日兑换芝麻粒上限(0不限制)", 0, 0, null));
-        modelFields.addField(sesameAlchemyReserveZml = new IntegerModelField("sesameAlchemyReserveZml", "炼金金豆 | 剩余芝麻粒下限(0不限制)", 0, 0, null));
         modelFields.addField(pointTreasureBox = new BooleanModelField("pointTreasureBox", "芝麻积分 | 宝箱", false));
         modelFields.addField(sesameTreeTask = new BooleanModelField("sesameTreeTask", "芝麻树 | 做任务领净化值", false));
         sesameTreeTask.setDescription("自动完成芝麻树浏览/复访任务：发送后等待16秒再领取；邀请、下单、开通类任务跳过");
@@ -239,8 +231,7 @@ public class AntMember extends ModelTask {
             }
             // 芝麻信用信息记录(芝麻粒数据受"芝麻粒|领取"开关控制, 芝麻炼金数据随炼金相关开关)
             if (collectSesame.getValue() || sesameAlchemy.getValue() || sesameAlchemySign.getValue()
-                    || sesameAlchemyGoldenBean.getValue() || sesameAlchemyGoldBeanGame.getValue()
-                    || sesameAlchemyBeanExchange.getValue() || pointTreasureBox.getValue()) {
+                    || pointTreasureBox.getValue()) {
                 sesameInfo();
             }
             // 攒粒任务（炼金页queryListV3 version=alchemy，独立开关）
@@ -283,20 +274,9 @@ public class AntMember extends ModelTask {
                     }
                 }
             }
-            //芝麻炼金 + 炼金金豆夺宝(任务黑名单与农场金豆夺宝共用GoldenBeansTaskList)
-            SesameAlchemy.setZhimaGameEnabled(sesameAlchemyGoldBeanGame.getValue());
-            if (sesameAlchemy.getValue() || sesameAlchemySign.getValue()
-                    || sesameAlchemyGoldenBean.getValue() || sesameAlchemyGoldBeanGame.getValue()
-                    || sesameAlchemyBeanExchange.getValue() || pointTreasureBox.getValue()) {
-                Set<String> goldenBeanList = null;
-                ModelFields orchardFields = ConfigV2.INSTANCE.getModelFieldsMap().get("AntOrchard");
-                SelectModelField goldenBeansTaskList = orchardFields == null ? null : (SelectModelField) orchardFields.get("GoldenBeansTaskList");
-                if (goldenBeansTaskList != null) {
-                    goldenBeanList = goldenBeansTaskList.getValue();
-                }
+            // 普通芝麻炼金；炼金金豆段已由独立的 GoldenBeansModule 调度。
+            if (sesameAlchemy.getValue() || sesameAlchemySign.getValue() || pointTreasureBox.getValue()) {
                 SesameAlchemy.run(sesameAlchemy.getValue(), sesameAlchemySign.getValue(),
-                        sesameAlchemyGoldenBean.getValue(), goldenBeanList,
-                        sesameAlchemyBeanExchange.getValue(), sesameAlchemyBeanLimit.getValue(), sesameAlchemyReserveZml.getValue(),
                         pointTreasureBox.getValue());
             }
             // 网商银行福利金（签到/任务，C0019）
@@ -526,10 +506,14 @@ public class AntMember extends ModelTask {
         for (int i = 0; i < clicks; i++) {
             JSONObject cleanJson = sesameTreeParse(AntMemberRpcCall.cleanSesameTreeByClick(treeCode));
             if (cleanJson == null) {
+                io.github.stone.sesame.util.ModuleStats.addLeft(
+                        "会员：芝麻树还剩 " + (clicks - i) + " 次净化没点");
                 Log.member("芝麻树🌳净化无响应，停止");
                 return;
             }
             if (sesameTreeCheckRisk(cleanJson)) {
+                io.github.stone.sesame.util.ModuleStats.addLeft(
+                        "会员：芝麻树还剩 " + (clicks - i) + " 次净化没点");
                 return;
             }
             if (!sesameTreeIsOk(cleanJson)) {
@@ -537,6 +521,9 @@ public class AntMember extends ModelTask {
                 if (sesameTreeIsMatureResponse(cleanJson)) {
                     // Love 1.6.9 这里传 null 导致首次发现成熟不提醒，ST 统一走提醒方法
                     remindSesameTreeMature();
+                } else {
+                    io.github.stone.sesame.util.ModuleStats.addLeft(
+                            "会员：芝麻树还剩 " + (clicks - i) + " 次净化没点");
                 }
                 return;
             }
@@ -1021,6 +1008,9 @@ public class AntMember extends ModelTask {
             }
             if (hasNextPage) {
                 queryPointCert(page + 1, pageSize);
+            }
+            if (page == 1 && memberPointPendingCount > 0) {
+                io.github.stone.sesame.util.ModuleStats.addLeft("会员：还有 " + memberPointPendingCount + " 笔积分待领");
             }
         }
         catch (Throwable t) {
@@ -1961,6 +1951,7 @@ public class AntMember extends ModelTask {
             int pending = countGoldTicketPendingAutoTasks(extractGoldTicketHomeTodoTasks(refreshed), handledTitles, GoldTicketTaskList.getValue());
             if (pending > 0) {
                 Log.i("黄金票🎫[首页任务]#保留" + pending + "项待重试");
+                io.github.stone.sesame.util.ModuleStats.addLeft("黄金票：还有 " + pending + " 项待重试");
             }
             return pending == 0;
         } catch (Throwable t) {
@@ -1986,6 +1977,7 @@ public class AntMember extends ModelTask {
             int pendingRetry = countGoldTicketPendingAutoTasks(refreshed, handledTitles, GoldTicketTaskList.getValue());
             if (pendingRetry > 0) {
                 Log.i("黄金票🙈[福利中心任务]#保留" + pendingRetry + "项待重试");
+                io.github.stone.sesame.util.ModuleStats.addLeft("黄金票：福利中心还有 " + pendingRetry + " 项待重试");
             }
             return pendingRetry == 0;
         } catch (Throwable t) {

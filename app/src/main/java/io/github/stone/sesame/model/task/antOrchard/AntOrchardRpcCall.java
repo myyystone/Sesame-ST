@@ -312,6 +312,91 @@ public class AntOrchardRpcCall {
     private static final String XLIGHT_AD_PAGE_FROM = "ch_url-https://render.alipay.com/p/yuyan/180020010001263018/game.html";
     private static final String XLIGHT_AD_PAGE_URL = "https://render.alipay.com/p/yuyan/180020010001256918/multi-stage-task.html?caprMode=sync";
 
+    /** 申请一次可领肥料的广告播放位（参考 Love 1.7.2 / F 3.10.0）。 */
+    public static String openAdSlot() {
+        JSONArray args = new JSONArray();
+        JSONObject body = new JSONObject();
+        try {
+            body.put("spaceCode", "BABA_FARM_EXPAND_FEEDS");
+            body.put("source", AD_INTERACTION_SOURCE);
+            args.put(body);
+        } catch (Exception ignored) {
+        }
+        return ApplicationHook.requestString(
+                "com.alipay.adtask.biz.mobilegw.service.interaction.create", args.toString());
+    }
+
+    /** 结束一次扩展广告播放位并结算奖励。 */
+    public static String settleAdSlot(String playBizId) {
+        JSONArray args = new JSONArray();
+        JSONObject body = new JSONObject();
+        try {
+            body.put("playBizId", playBizId == null ? "" : playBizId);
+            body.put("source", AD_INTERACTION_SOURCE);
+            args.put(body);
+        } catch (Exception ignored) {
+        }
+        return ApplicationHook.requestString(
+                "com.alipay.adtask.biz.mobilegw.service.interaction.finish", args.toString());
+    }
+
+    /** 查询 Feeds 广告播放位，拿播放凭证和事件奖励信息。 */
+    public static String fetchAdSlotInfo(String spaceCode, String session) {
+        try {
+            JSONObject positionRequest = new JSONObject();
+            positionRequest.put("extMap", new JSONObject());
+            positionRequest.put("referInfo", new JSONObject());
+            positionRequest.put("searchInfo", new JSONObject());
+            positionRequest.put("spaceCode", spaceCode);
+
+            JSONObject sdkPageInfo = new JSONObject();
+            sdkPageInfo.put("adComponentType", "FEEDS");
+            sdkPageInfo.put("adComponentVersion", "4.28.66");
+            sdkPageInfo.put("enableFusion", true);
+            sdkPageInfo.put("networkType", "WIFI");
+            sdkPageInfo.put("pageFrom", "ch_url-https://render.alipay.com/p/yuyan/180020010001263018/game.html");
+            sdkPageInfo.put("pageNo", 1);
+            sdkPageInfo.put("pageUrl", "https://render.alipay.com/p/yuyan/180020010001256918/multi-stage-task.html"
+                    + "?caprMode=sync&spaceCodeFeeds=" + spaceCode + "&usePlayLink=true");
+            sdkPageInfo.put("session", session);
+            sdkPageInfo.put("unionAppId", "2060090000304921");
+            sdkPageInfo.put("usePlayLink", "true");
+            sdkPageInfo.put("xlightRuntimeSDKversion", "4.28.66");
+            sdkPageInfo.put("xlightSDKType", "h5");
+            sdkPageInfo.put("xlightSDKVersion", "4.28.66");
+
+            JSONObject req = new JSONObject();
+            req.put("positionRequest", positionRequest);
+            req.put("sdkPageInfo", sdkPageInfo);
+            return ApplicationHook.requestString("com.alipay.adexchange.ad.facade.xlightPlugin",
+                    new JSONArray().put(req).toString());
+        } catch (Exception ignored) {
+            return "";
+        }
+    }
+
+    /** 携带播放事件信息结算 Feeds 广告播放位。 */
+    public static String settleAdSlotWithEvent(String playBizId, String taskSceneCode,
+                                              String taskType, JSONObject event) {
+        try {
+            JSONObject extendInfo = new JSONObject();
+            extendInfo.put("iepTaskSceneCode", taskSceneCode == null ? "" : taskSceneCode);
+            extendInfo.put("iepTaskType", taskType == null ? "" : taskType);
+
+            JSONObject body = new JSONObject();
+            body.put("extendInfo", extendInfo);
+            body.put("playBizId", playBizId == null ? "" : playBizId);
+            if (event != null) {
+                body.put("playEventInfo", event);
+            }
+            body.put("source", AD_INTERACTION_SOURCE);
+            return ApplicationHook.requestString("com.alipay.adtask.biz.mobilegw.service.interaction.finish",
+                    new JSONArray().put(body).toString());
+        } catch (Exception ignored) {
+            return "";
+        }
+    }
+
     /** 创建广告互动（广告位由 spaceCode 指定） */
     public static String createAdInteraction(String spaceCode) {
         return ApplicationHook.requestString(

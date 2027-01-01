@@ -504,6 +504,19 @@ public final class MiniGameTaskTable {
     private MiniGameTaskTable() {
     }
 
+    /** 任务标题中是否出现已收录游戏名（≥2 字避免短名误配）；供「像游戏才模拟」判定使用。 */
+    public static boolean matchesTitle(String title) {
+        if (title == null || title.isEmpty()) {
+            return false;
+        }
+        for (Game g : TABLE.values()) {
+            if (g != null && g.name != null && g.name.length() >= 2 && title.contains(g.name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** 取游戏元信息；未收录返回 null。 */
     public static Game get(String appId) {
         return appId == null ? null : TABLE.get(appId);

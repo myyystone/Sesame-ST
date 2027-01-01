@@ -22,6 +22,12 @@ public final class DdAutoRecoveryReceiver extends BroadcastReceiver {
     public void onReceive(Context context, Intent intent) {
         String action = intent == null ? null : intent.getAction();
         if (Intent.ACTION_BOOT_COMPLETED.equals(action)) {
+            // P19：开机顺带重排存活巡检与秒杀唤醒闹钟（与钉钉保活开关无关）
+            try {
+                io.github.stone.sesame.util.LivenessCheck.schedule(context);
+                io.github.stone.sesame.ui.SecKillWake.rescheduleFromConfig(context);
+            } catch (Throwable ignored) {
+            }
             if (!AccountSwitchConfig.isKeepAliveRimetEnabled()) {
                 DdRuntime.log("启动", "保活钉钉已关闭，跳过开机自动恢复");
                 return;
